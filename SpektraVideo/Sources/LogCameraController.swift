@@ -1,17 +1,56 @@
 import Foundation
 import AVFoundation
 import Photos
+import PhotosUI
 import UIKit
 import CoreMotion
 import CoreImage
+import CoreImage.CIFilterBuiltins
 import ImageIO
 import UniformTypeIdentifiers
+
+struct ImportedPhotoItem: Identifiable, Equatable {
+    let id: UUID
+    let url: URL
+    let displayName: String
+    let formatBadge: String
+    let isRaw: Bool
+    let isStagedTemp: Bool
+    let pixelWidth: Int
+    let pixelHeight: Int
+    let exifFocalText: String
+    let exifShutterText: String
+    let exifISOText: String
+    var thumbnail: UIImage?
+    var asShotKelvin: Float
+    var rawBaselineLiftEV: Float
+    var isCalibrated: Bool
+
+    var dimensionText: String {
+        guard pixelWidth > 0, pixelHeight > 0 else { return formatBadge }
+        return "\(pixelWidth)×\(pixelHeight)"
+    }
+
+    var aspectRatio: CGFloat {
+        guard pixelWidth > 0, pixelHeight > 0 else { return 3.0 / 4.0 }
+        return CGFloat(pixelWidth) / CGFloat(pixelHeight)
+    }
+
+    static func == (lhs: ImportedPhotoItem, rhs: ImportedPhotoItem) -> Bool {
+        lhs.id == rhs.id &&
+        lhs.url == rhs.url &&
+        lhs.pixelWidth == rhs.pixelWidth &&
+        lhs.pixelHeight == rhs.pixelHeight &&
+        lhs.isCalibrated == rhs.isCalibrated &&
+        (lhs.thumbnail === rhs.thumbnail)
+    }
+}
 
 enum CaptureMode: String, CaseIterable, Identifiable {
     case photo
     case video
     var id: Self { self }
-    var label: String { self == .photo ? "照片" : "视频" }
+    var label: String { self == .photo ? String(localized: "Photo") : String(localized: "Video") }
 }
 
 struct NativePhotoDimension: Identifiable, Equatable, Hashable {
@@ -37,16 +76,16 @@ enum PhotoCaptureFormat: String, CaseIterable, Identifiable {
     var id: Self { self }
     var shortLabel: String {
         switch self {
-        case .heif: return "标准"
+        case .heif: return String(localized: "Standard")
         case .proRAW: return "ProRAW"
         case .bayerRAW: return "RAW"
         }
     }
     var menuTitle: String {
         switch self {
-        case .heif: return "仅直出成片"
+        case .heif: return String(localized: "Processed Photo Only")
         case .proRAW: return "Apple ProRAW (12-bit)"
-        case .bayerRAW: return "光学 RAW (DNG)"
+        case .bayerRAW: return String(localized: "Bayer RAW (DNG)")
         }
     }
 }
@@ -77,7 +116,7 @@ enum ExportColorGamut: String, CaseIterable, Identifiable {
     case sRGB
     var id: Self { self }
     var shortLabel: String { self == .displayP3 ? "P3" : "sRGB" }
-    var menuTitle: String { self == .displayP3 ? "Display P3 广色域" : "sRGB 标准色域" }
+    var menuTitle: String { self == .displayP3 ? String(localized: "Display P3 Wide Gamut") : String(localized: "sRGB Standard Gamut") }
 }
 
 enum ExportDimensionLimit: String, CaseIterable, Identifiable {
@@ -90,12 +129,12 @@ enum ExportDimensionLimit: String, CaseIterable, Identifiable {
     var id: Self { self }
     var label: String {
         switch self {
-        case .original: return "原始尺寸"
-        case .longEdge2560: return "长边 2560px"
-        case .longEdge2048: return "长边 2048px"
-        case .longEdge1920: return "长边 1920px"
-        case .shortEdge1440: return "短边 1440px"
-        case .shortEdge1080: return "短边 1080px"
+        case .original: return String(localized: "Original Size")
+        case .longEdge2560: return String(localized: "Long Edge 2560px")
+        case .longEdge2048: return String(localized: "Long Edge 2048px")
+        case .longEdge1920: return String(localized: "Long Edge 1920px")
+        case .shortEdge1440: return String(localized: "Short Edge 1440px")
+        case .shortEdge1080: return String(localized: "Short Edge 1080px")
         }
     }
     func scale(for size: CGSize) -> CGFloat {
@@ -125,14 +164,14 @@ enum SocialExportPreset: String, CaseIterable, Identifiable {
     var id: Self { self }
     var name: String {
         switch self {
-        case .originalMaster: return "无损原画"
-        case .xiaohongshu: return "小红书"
-        case .wechatMoments: return "微信朋友圈"
-        case .weibo: return "微博"
-        case .qzone: return "QQ空间"
+        case .originalMaster: return String(localized: "Original Quality")
+        case .xiaohongshu: return String(localized: "Xiaohongshu")
+        case .wechatMoments: return String(localized: "WeChat Moments")
+        case .weibo: return String(localized: "Weibo")
+        case .qzone: return String(localized: "Qzone")
         case .instagram: return "Instagram"
         case .threads: return "Threads"
-        case .tiktokDouyin: return "TikTok / 抖音"
+        case .tiktokDouyin: return String(localized: "TikTok / Douyin")
         }
     }
     var menuTitle: String {
@@ -165,14 +204,14 @@ enum SocialExportPreset: String, CaseIterable, Identifiable {
     }
     var specBadge: String {
         switch self {
-        case .originalMaster: return "原始像素 · P3 · HDR"
-        case .xiaohongshu: return "长边2560 · P3 · HDR"
-        case .wechatMoments: return "短边1080 · sRGB · 96% JPG"
-        case .weibo: return "长边2048 · sRGB · 96% JPG"
-        case .qzone: return "长边1920 · sRGB · 96% JPG"
-        case .instagram: return "短边1080 · P3 · HDR"
-        case .threads: return "短边1440 · P3 · HDR"
-        case .tiktokDouyin: return "短边1080 · sRGB · 96% JPG"
+        case .originalMaster: return String(localized: "Original Pixels · P3 · HDR")
+        case .xiaohongshu: return String(localized: "Long Edge 2560 · P3 · HDR")
+        case .wechatMoments: return String(localized: "Short Edge 1080 · sRGB · 96% JPG")
+        case .weibo: return String(localized: "Long Edge 2048 · sRGB · 96% JPG")
+        case .qzone: return String(localized: "Long Edge 1920 · sRGB · 96% JPG")
+        case .instagram: return String(localized: "Short Edge 1080 · P3 · HDR")
+        case .threads: return String(localized: "Short Edge 1440 · P3 · HDR")
+        case .tiktokDouyin: return String(localized: "Short Edge 1080 · sRGB · 96% JPG")
         }
     }
 }
@@ -205,7 +244,7 @@ private final class PhotoCaptureProcessor: NSObject, AVCapturePhotoCaptureDelega
         } else if let result {
             completion(result)
         } else {
-            completion(.failure(NSError(domain: "SpektraVideo.Photo", code: 1, userInfo: [NSLocalizedDescriptionKey: "照片读取失败"])))
+            completion(.failure(NSError(domain: "SpektraVideo.Photo", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "Could not load the photo.")])))
         }
     }
 }
@@ -227,10 +266,10 @@ enum VideoCodecPreset: Int, CaseIterable, Equatable {
 
     var menuTitle: String {
         switch self {
-        case .hevc25:    return "HEVC 10-bit · 25M (轻量)"
-        case .hevc50:    return "HEVC 10-bit · 50M (标准)"
-        case .hevc90:    return "HEVC 10-bit · 90M (高码率)"
-        case .proRes422: return "Apple ProRes 422 (母版)"
+        case .hevc25:    return String(localized: "HEVC 10-bit · 25M (Compact)")
+        case .hevc50:    return String(localized: "HEVC 10-bit · 50M (Standard)")
+        case .hevc90:    return String(localized: "HEVC 10-bit · 90M (High Bitrate)")
+        case .proRes422: return String(localized: "Apple ProRes 422 (Master)")
         }
     }
 
@@ -262,8 +301,8 @@ enum VideoCodecPreset: Int, CaseIterable, Equatable {
 
 struct LensOption: Identifiable, Equatable {
     let id: String
-    let mmTitle: String         // "13mm", "24mm", "48mm", "120mm", "前置"
-    let zoomLabel: String       // "0.5×", "1×", "2×", "5×", "前置"
+    let mmTitle: String         // "13mm", "24mm", "48mm", "120mm", String(localized: "Front")
+    let zoomLabel: String       // "0.5×", "1×", "2×", "5×", String(localized: "Front")
     let displayZoom: Float      // 等效主摄倍数 (0.5, 1.0, 2.0, 5.0)
     let focalMM: Int            // 等效 35mm 焦距
     let deviceType: AVCaptureDevice.DeviceType
@@ -290,11 +329,35 @@ final class LogCameraController: NSObject, ObservableObject {
         didSet {
             paramsLock.lock()
             paramsSnapshot = params
+            let importing = isImportModeSnapshot
             paramsLock.unlock()
+            if importing && oldValue != params {
+                scheduleImportPreviewRender(reloadSource: false)
+            }
         }
     }
+
+    @Published var isImportMode: Bool = false {
+        didSet {
+            paramsLock.lock()
+            isImportModeSnapshot = isImportMode
+            paramsLock.unlock()
+            updateMotionState()
+        }
+    }
+    @Published var importedItems: [ImportedPhotoItem] = []
+    @Published var selectedImportedIndex: Int = 0
+    @Published var isLoadingImport: Bool = false
+    @Published var isDevelopingImport: Bool = false
+    @Published var importDevelopProgress: String? = nil
     @Published var selectedCategory: FilmCategory = .colorNegative
-    @Published var captureMode: CaptureMode = .photo
+    @Published var captureMode: CaptureMode = .photo {
+        didSet {
+            if captureMode == .video && !isImportMode && filmSubTab == 3 {
+                filmSubTab = 0
+            }
+        }
+    }
     @Published var availablePhotoDimensions: [NativePhotoDimension] = [NativePhotoDimension(width: 4032, height: 3024)]
     @Published var selectedPhotoDimension: NativePhotoDimension = NativePhotoDimension(width: 4032, height: 3024)
     @Published var availablePhotoCaptureFormats: [PhotoCaptureFormat] = [.heif]
@@ -313,6 +376,45 @@ final class LogCameraController: NSObject, ObservableObject {
     @Published var filmSubTab: Int = 0
     @Published var captureAngle: CGFloat = 90
     @Published var showProPaywall: Bool = false
+    @Published var showRebateImprintSheet: Bool = false
+
+    @Published var filmRebateStyle: FilmRebateStyle = {
+        let raw = UserDefaults.standard.string(forKey: "spektravideo.filmRebate.style") ?? FilmRebateStyle.none.rawValue
+        return FilmRebateStyle(rawValue: raw) ?? .none
+    }() {
+        didSet {
+            UserDefaults.standard.set(filmRebateStyle.rawValue, forKey: "spektravideo.filmRebate.style")
+        }
+    }
+
+    @Published var filmRebateOrientation: FilmRebateOrientation = {
+        let raw = UserDefaults.standard.string(forKey: "spektravideo.filmRebate.orientation") ?? FilmRebateOrientation.horizontal.rawValue
+        return FilmRebateOrientation(rawValue: raw) ?? .horizontal
+    }() {
+        didSet {
+            UserDefaults.standard.set(filmRebateOrientation.rawValue, forKey: "spektravideo.filmRebate.orientation")
+        }
+    }
+
+    @Published var customRebateImprint: String = UserDefaults.standard.string(forKey: "spektravideo.filmRebate.customText") ?? "" {
+        didSet {
+            UserDefaults.standard.set(customRebateImprint, forKey: "spektravideo.filmRebate.customText")
+        }
+    }
+
+    @Published var rebateFrameNumber: Int = {
+        let saved = UserDefaults.standard.integer(forKey: "spektravideo.filmRebate.frameNumber")
+        return (1...36).contains(saved) ? saved : 1
+    }() {
+        didSet {
+            let clamped = min(max(rebateFrameNumber, 1), 36)
+            if rebateFrameNumber != clamped {
+                rebateFrameNumber = clamped
+            } else {
+                UserDefaults.standard.set(clamped, forKey: "spektravideo.filmRebate.frameNumber")
+            }
+        }
+    }
 
     @Published var focusReticlePoint: CGPoint? = nil
     @Published var focusReticleID: Int = 0
@@ -356,7 +458,13 @@ final class LogCameraController: NSObject, ObservableObject {
     static let wbStops: [Int] = Array(stride(from: 2600, through: 7800, by: 100))
 
     @Published var evBias: Float = 0.0 {
-        didSet { applyExposure() }
+        didSet {
+            if isImportMode {
+                if oldValue != evBias { scheduleImportPreviewRender(reloadSource: false) }
+            } else {
+                applyExposure()
+            }
+        }
     }
     @Published var shutterDenom: Int = 0 {
         didSet {
@@ -377,7 +485,11 @@ final class LogCameraController: NSObject, ObservableObject {
     @Published var wbKelvin: Float = 0 {
         didSet {
             if wbKelvin > 0 && isWBLocked { isWBLocked = false }
-            applyWhiteBalance()
+            if isImportMode {
+                if oldValue != wbKelvin { scheduleImportPreviewRender(reloadSource: true) }
+            } else {
+                applyWhiteBalance()
+            }
         }
     }
     @Published var isWBLocked: Bool = false {
@@ -394,6 +506,21 @@ final class LogCameraController: NSObject, ObservableObject {
 
     private let paramsLock = NSLock()
     private var paramsSnapshot = SpectralFilmParameters()
+    private var isImportModeSnapshot: Bool = false
+
+    private let importRenderQueue = DispatchQueue(label: "app.spektravideo.cam.importRender", qos: .userInteractive)
+    private let importLoadQueue = DispatchQueue(label: "app.spektravideo.cam.importLoad", qos: .userInitiated)
+    private let importStateLock = NSLock()
+    private var importWorkerRunning: Bool = false
+    private var importNeedsSourceReload: Bool = false
+    private var importNeedsPreviewRender: Bool = false
+    private var importSessionGen: UInt64 = 0
+    private var activeSecurityScopedURLs: [URL] = []
+    private var savedCameraEVBias: Float = 0.0
+    private var savedCameraWBKelvin: Float = 0.0
+    private var savedCameraWBLocked: Bool = false
+    private var savedCameraLiveKelvin: Int = 5200
+    private var savedCameraCaptureAngle: CGFloat = 90
 
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "app.spektravideo.cam.session", qos: .userInteractive)
@@ -454,10 +581,11 @@ final class LogCameraController: NSObject, ObservableObject {
             if self.activeDrawer != nil {
                 self.activeDrawer = nil
             }
+            guard !self.isImportMode else { return }
             self.focusAndExpose(atNormalizedPortraitPoint: normPt, viewPoint: viewPt)
         }
         coord?.onPinchZoom = { [weak self] scale, state in
-            guard let self else { return }
+            guard let self, !self.isImportMode else { return }
             if state == .began {
                 self.pinchStartZoom = self.displayZoom
             } else if state == .changed {
@@ -465,11 +593,15 @@ final class LogCameraController: NSObject, ObservableObject {
             }
         }
         coord?.onPhysicalCaptureButton = { [weak self] in
-            guard let self else { return }
-            if self.captureMode == .photo {
-                self.capturePhoto()
-            } else {
-                self.toggleRecording()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.isImportMode {
+                    self.saveCurrentImportedPhoto()
+                } else if self.captureMode == .photo {
+                    self.capturePhoto()
+                } else {
+                    self.toggleRecording()
+                }
             }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -479,7 +611,7 @@ final class LogCameraController: NSObject, ObservableObject {
             }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self else { return }
+            guard let self, !self.isImportMode else { return }
             self.sessionQueue.async {
                 if !self.session.isRunning { self.session.startRunning() }
             }
@@ -487,7 +619,7 @@ final class LogCameraController: NSObject, ObservableObject {
     }
 
     var currentFocalMMText: String {
-        if isFrontCamera { return "前置 24mm" }
+        if isFrontCamera { return String(localized: "Front 24mm") }
         let mm = Int(round(24.0 * Double(displayZoom)))
         return "\(mm)mm"
     }
@@ -507,12 +639,16 @@ final class LogCameraController: NSObject, ObservableObject {
         DispatchQueue.main.async {
             UIApplication.shared.isIdleTimerDisabled = true
         }
+        if !isImportMode {
+            cleanStagedImportDirectory()
+        }
         updateMotionState()
         AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
             guard let self, granted else { return }
             AVCaptureDevice.requestAccess(for: .audio) { _ in }
             PHPhotoLibrary.requestAuthorization(for: .addOnly) { _ in }
             self.sessionQueue.async {
+                guard !self.isImportModeSnapshot else { return }
                 self.setupSessionIfNeeded()
                 if !self.session.isRunning {
                     self.session.startRunning()
@@ -524,7 +660,7 @@ final class LogCameraController: NSObject, ObservableObject {
     // MARK: - 独立状态模型的电子水平仪（仅当倾角变化 >= 0.15° 时触发局部胶囊重绘）
 
     private func updateMotionState() {
-        if showGridAndLevel && motionManager.isAccelerometerAvailable {
+        if showGridAndLevel && !isImportMode && motionManager.isAccelerometerAvailable {
             motionManager.accelerometerUpdateInterval = 1.0 / 20.0
             motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
                 guard let self, let a = data?.acceleration else { return }
@@ -606,7 +742,7 @@ final class LogCameraController: NSObject, ObservableObject {
             list.append(LensOption(id: "back_tele", mmTitle: "\(mm)mm", zoomLabel: zLbl, displayZoom: self.telephotoBaseZoom, focalMM: mm, deviceType: backType, position: .back, nativeZoom: CGFloat(self.telephotoBaseZoom / mult)))
         }
         if AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) != nil {
-            list.append(LensOption(id: "front", mmTitle: "前置", zoomLabel: "前置", displayZoom: 1.0, focalMM: 24, deviceType: .builtInWideAngleCamera, position: .front, nativeZoom: 1.0))
+            list.append(LensOption(id: "front", mmTitle: String(localized: "Front"), zoomLabel: String(localized: "Front"), displayZoom: 1.0, focalMM: 24, deviceType: .builtInWideAngleCamera, position: .front, nativeZoom: 1.0))
         }
         return list
     }
@@ -648,7 +784,7 @@ final class LogCameraController: NSObject, ObservableObject {
         selectionFeedback.selectionChanged()
         if lens.position == .front {
             guard !isRecording else {
-                showToast("录制中不可切换前后摄像头")
+                showToast(String(localized: "Stop recording before switching cameras."))
                 return
             }
             selectedLensId = lens.id
@@ -665,7 +801,7 @@ final class LogCameraController: NSObject, ObservableObject {
 
         if isFrontCamera {
             guard !isRecording else {
-                showToast("录制中不可切换前后摄像头")
+                showToast(String(localized: "Stop recording before switching cameras."))
                 return
             }
             isFrontCamera = false
@@ -942,7 +1078,7 @@ final class LogCameraController: NSObject, ObservableObject {
             let distanceB = abs(Int(db.width) - 1920) + abs(Int(db.height) - 1440)
             return distanceA > distanceB
         }) else {
-            showToast("当前镜头不支持照片拍摄")
+            showToast(String(localized: "This camera does not support photo capture."))
             return
         }
         do {
@@ -953,7 +1089,7 @@ final class LogCameraController: NSObject, ObservableObject {
             device.videoZoomFactor = min(max(initialZoom, device.minAvailableVideoZoomFactor), min(device.maxAvailableVideoZoomFactor, format.videoMaxZoomFactor, 30.0))
             device.unlockForConfiguration()
         } catch {
-            showToast("相机设置失败，请重试")
+            showToast(String(localized: "Could not configure the camera. Try again."))
             return
         }
         photoOutput = AVCapturePhotoOutput()
@@ -1234,7 +1370,7 @@ final class LogCameraController: NSObject, ObservableObject {
         exportColorGamut = preset.gamut
         exportDimensionLimit = preset.dimension
         exportHDREnabled = preset.hdrEnabled
-        showToast("已切换至「\(preset.name)」无损直发规格")
+        showToast(String(format: NSLocalizedString("Switched to %@ export settings", comment: ""), preset.name))
     }
 
     enum PhotoSaveSpec: Equatable {
@@ -1263,17 +1399,17 @@ final class LogCameraController: NSObject, ObservableObject {
 
     var photoSaveSpecShortBadge: String {
         switch currentPhotoSaveSpec {
-        case .renderedOnly: return "成片"
+        case .renderedOnly: return String(localized: "Processed")
         case .appleProRaw:  return "ProRaw"
-        case .saveBoth:     return "双存"
+        case .saveBoth:     return String(localized: "Both")
         }
     }
 
     var videoSaveSpecShortBadge: String {
         switch currentVideoSaveSpec {
-        case .renderedOnly:  return "成片"
+        case .renderedOnly:  return String(localized: "Processed")
         case .appleLog10Bit: return "Log"
-        case .saveBoth:      return "双存"
+        case .saveBoth:      return String(localized: "Both")
         }
     }
 
@@ -1304,7 +1440,7 @@ final class LogCameraController: NSObject, ObservableObject {
                 setPhotoCaptureFormat(.bayerRAW)
             }
             saveOriginalRawDNG = true
-            showToast("已开启成片与 DNG 底片同时保存")
+            showToast(String(localized: "Processed photos and DNG originals will both be saved."))
         }
     }
 
@@ -1325,7 +1461,7 @@ final class LogCameraController: NSObject, ObservableObject {
             }
             preferAppleLog = true
             saveRawLogAlongside = true
-            showToast("已开启成片与 Apple Log 原片同时保存")
+            showToast(String(localized: "Processed and original Apple Log videos will both be saved."))
         }
     }
 
@@ -1337,8 +1473,38 @@ final class LogCameraController: NSObject, ObservableObject {
         }
         saveRawLogAlongside = enabled
         if enabled {
-            showToast("已开启同步保存 Apple Log 原片")
+            showToast(String(localized: "Original Apple Log video will also be saved."))
         }
+    }
+
+    @MainActor
+    var activePhotoRebateStyle: FilmRebateStyle {
+        guard isImportMode || captureMode == .photo else { return .none }
+        if filmRebateStyle.requiresProPurchase && !ProPurchaseManager.shared.isProUnlocked {
+            return .none
+        }
+        return filmRebateStyle
+    }
+
+    var previewRebateFrameNumber: Int {
+        if isImportMode && importedItems.count > 1 {
+            return selectedImportedIndex + 1
+        }
+        return rebateFrameNumber
+    }
+
+    func resolvedRebateImprint(for film: FilmStockItem) -> String {
+        let trimmed = customRebateImprint.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return trimmed.isEmpty ? FilmRebateCatalog.defaultEdgeImprint(for: film) : trimmed
+    }
+
+    @MainActor
+    func selectFilmRebateStyle(_ style: FilmRebateStyle) {
+        if style.requiresProPurchase && !ProPurchaseManager.shared.isProUnlocked {
+            showProPaywall = true
+            return
+        }
+        filmRebateStyle = style
     }
 
     func updateExportSpec(
@@ -1408,6 +1574,7 @@ final class LogCameraController: NSObject, ObservableObject {
         }
     }
 
+    @MainActor
     func capturePhoto() {
         guard captureMode == .photo, !isRecording, !isCapturingPhoto, !isChangingSession else { return }
         isCapturingPhoto = true
@@ -1425,7 +1592,15 @@ final class LogCameraController: NSObject, ObservableObject {
         let dimLimit = exportDimensionLimit
         let hdrEnabled = exportHDREnabled
         let keepRawDNG = saveOriginalRawDNG
-        let presetLabel = selectedExportPreset?.name ?? "\(fileFormat.label) · \(colorGamut.shortLabel)"
+        let rebateStyle = activePhotoRebateStyle
+        let rebateOrientation = filmRebateOrientation
+        let safeFilmIdx = min(max(currentParams.filmIndex, 0), SpectralCatalog.films.count - 1)
+        let activeFilm = SpectralCatalog.films[safeFilmIdx]
+        let rebateText = resolvedRebateImprint(for: activeFilm)
+        let rebateFrame = rebateFrameNumber
+        let isMonochromeFilm = activeFilm.category == .blackAndWhite
+        let basePresetLabel = selectedExportPreset?.name ?? "\(fileFormat.label) · \(colorGamut.shortLabel)"
+        let presetLabel = rebateStyle == .none ? basePresetLabel : "\(rebateStyle.shortTag) · \(basePresetLabel)"
 
         sessionQueue.async { [weak self] in
             guard let self else { return }
@@ -1433,7 +1608,7 @@ final class LogCameraController: NSObject, ObservableObject {
                   let device = self.videoDevice,
                   let connection = self.photoOutput.connection(with: .video),
                   connection.isActive else {
-                self.finishPhotoCapture(message: "相机正在准备，请稍候")
+                self.finishPhotoCapture(message: String(localized: "Camera is getting ready. Please wait."))
                 return
             }
 
@@ -1448,11 +1623,11 @@ final class LogCameraController: NSObject, ObservableObject {
                     effectiveFormat == .proRAW ? AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) : AVCapturePhotoOutput.isBayerRAWPixelFormat($0)
                 }
                 guard let rawPixelType else {
-                    self.finishPhotoCapture(message: "当前镜头不支持该 RAW 格式")
+                    self.finishPhotoCapture(message: String(localized: "This camera does not support this RAW format."))
                     return
                 }
                 if effectiveFormat == .bayerRAW && abs(device.videoZoomFactor - 1.0) > 0.001 {
-                    self.finishPhotoCapture(message: "光学 RAW 需使用镜头原始 1× 焦距")
+                    self.finishPhotoCapture(message: String(localized: "Bayer RAW requires the lens at its native 1× zoom."))
                     return
                 }
                 settings = AVCapturePhotoSettings(rawPixelFormatType: rawPixelType)
@@ -1504,10 +1679,15 @@ final class LogCameraController: NSObject, ObservableObject {
                                 dimensionLimit: dimLimit,
                                 hdrEnabled: hdrEnabled,
                                 keepRawDNG: keepRawDNG,
+                                rebateStyle: rebateStyle,
+                                rebateOrientation: rebateOrientation,
+                                rebateText: rebateText,
+                                rebateFrame: rebateFrame,
+                                isMonochromeFilm: isMonochromeFilm,
                                 presetLabel: presetLabel
                             )
                         case .failure:
-                            self.finishPhotoCapture(message: "拍照失败，请重试")
+                            self.finishPhotoCapture(message: String(localized: "Could not take the photo. Try again."))
                         }
                     }
                 }
@@ -1526,6 +1706,11 @@ final class LogCameraController: NSObject, ObservableObject {
         dimensionLimit: ExportDimensionLimit,
         hdrEnabled: Bool,
         keepRawDNG: Bool,
+        rebateStyle: FilmRebateStyle,
+        rebateOrientation: FilmRebateOrientation,
+        rebateText: String,
+        rebateFrame: Int,
+        isMonochromeFilm: Bool,
         presetLabel: String
     ) {
         autoreleasepool {
@@ -1544,29 +1729,22 @@ final class LogCameraController: NSObject, ObservableObject {
                       outputDisplayP3: colorGamut == .displayP3,
                       preserveHDR: hdrEnabled
                   ) else {
-                finishPhotoCapture(message: "胶片冲印失败，请重试")
+                finishPhotoCapture(message: String(localized: "Could not process the film look. Try again."))
                 return
             }
 
-            // 原生尺寸不经过任何缩放；仅当选择了特定限宽时才等比缩放
-            var finalImage = developed
-            let scale = dimensionLimit.scale(for: developed.extent.size)
-            if scale < 0.999 {
-                finalImage = developed.applyingFilter("CILanczosScaleTransform", parameters: [
-                    kCIInputScaleKey: scale,
-                    kCIInputAspectRatioKey: 1.0
-                ])
-                let targetRect = CGRect(
-                    x: 0,
-                    y: 0,
-                    width: (developed.extent.width * scale).rounded(),
-                    height: (developed.extent.height * scale).rounded()
-                )
-                finalImage = finalImage.cropped(to: targetRect)
-            }
+            let finalImage = FilmRebatePhotoCompositor.composeAndScale(
+                developedPhoto: developed,
+                dimensionLimit: dimensionLimit,
+                style: rebateStyle,
+                orientation: rebateOrientation,
+                filmName: rebateText,
+                frameNumber: rebateFrame,
+                isMonochrome: isMonochromeFilm
+            )
 
             guard let outColorSpace = CGColorSpace(name: colorGamut == .displayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB) else {
-                finishPhotoCapture(message: "色域配置失败")
+                finishPhotoCapture(message: String(localized: "Could not configure the color gamut."))
                 return
             }
 
@@ -1601,13 +1779,13 @@ final class LogCameraController: NSObject, ObservableObject {
             }
 
             guard let encodedData else {
-                finishPhotoCapture(message: "照片编码失败")
+                finishPhotoCapture(message: String(localized: "Could not encode the photo."))
                 return
             }
 
             let outW = Int(round(finalImage.extent.width))
             let outH = Int(round(finalImage.extent.height))
-            let summary = "已保存 \(outW)×\(outH) · \(presetLabel)"
+            let summary = String(format: NSLocalizedString("Saved %@×%@ · %@", comment: ""), String(outW), String(outH), presetLabel)
 
             PHPhotoLibrary.shared().performChanges({
                 let opts = PHAssetResourceCreationOptions()
@@ -1622,7 +1800,13 @@ final class LogCameraController: NSObject, ObservableObject {
                     PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: rawOpts)
                 }
             }, completionHandler: { [weak self] success, _ in
-                self?.finishPhotoCapture(message: success ? summary : "保存失败，请检查相册权限")
+                if success && rebateStyle != .none {
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        self.rebateFrameNumber = (self.rebateFrameNumber % 36) + 1
+                    }
+                }
+                self?.finishPhotoCapture(message: success ? summary : String(localized: "Could not save. Check Photos access in Settings."))
             })
         }
     }
@@ -1719,7 +1903,7 @@ final class LogCameraController: NSObject, ObservableObject {
 
             group.notify(queue: .main) {
                 guard let self else { return }
-                self.showToast(savedCount > 0 ? "已保存至系统相册" : "视频保存失败")
+                self.showToast(savedCount > 0 ? String(localized: "Saved to Photos") : String(localized: "Could not save the video."))
             }
         }
     }
@@ -1867,7 +2051,11 @@ extension LogCameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             return
         }
 
-        guard output === videoOutput,
+        paramsLock.lock()
+        let importingNow = isImportModeSnapshot
+        paramsLock.unlock()
+        guard !importingNow,
+              output === videoOutput,
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               let engine = self.engine else { return }
 
@@ -1940,7 +2128,10 @@ extension LogCameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             guard let self else { return }
             defer { self.renderSemaphore.signal() }
 
-            if let outTex {
+            self.paramsLock.lock()
+            let stillCameraMode = !self.isImportModeSnapshot
+            self.paramsLock.unlock()
+            if stillCameraMode, let outTex {
                 self.canvasCoordinator?.present(texture: outTex)
             }
 
@@ -1981,6 +2172,1082 @@ extension LogCameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
                     }
                 }
             }
+        }
+    }
+}
+
+
+// MARK: - 相册 / 文件 / 文件夹照片与相机 RAW 导入冲印管线
+
+extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
+    static let rawExtensions: Set<String> = [
+        "dng", "arw", "cr2", "cr3", "nef", "nrw", "raf", "rw2",
+        "orf", "pef", "srw", "3fr", "iiq", "erf", "kdc", "mos",
+        "mrw", "raw", "rwl", "x3f"
+    ]
+    static let flatImageExtensions: Set<String> = [
+        "heic", "heif", "avif", "jpg", "jpeg", "png", "tif", "tiff", "webp", "bmp"
+    ]
+    static let supportedImportExtensions: Set<String> = rawExtensions.union(flatImageExtensions)
+
+    private static let linearProPhotoSpace: CGColorSpace? = {
+        let d50: [CGFloat] = [0.9642, 1.0000, 0.8249]
+        let black: [CGFloat] = [0, 0, 0]
+        let gamma: [CGFloat] = [1, 1, 1]
+        let primaries: [CGFloat] = [
+            0.7976749, 0.2880402, 0.0000000,
+            0.1351917, 0.7118741, 0.0000000,
+            0.0313534, 0.0000857, 0.8252100
+        ]
+        return d50.withUnsafeBufferPointer { wp in
+            black.withUnsafeBufferPointer { bp in
+                gamma.withUnsafeBufferPointer { gp in
+                    primaries.withUnsafeBufferPointer { mp in
+                        CGColorSpace(
+                            calibratedRGBWhitePoint: wp.baseAddress!,
+                            blackPoint: bp.baseAddress,
+                            gamma: gp.baseAddress!,
+                            matrix: mp.baseAddress
+                        )
+                    }
+                }
+            }
+        }
+    }()
+
+    var currentImportedItem: ImportedPhotoItem? {
+        guard isImportMode,
+              selectedImportedIndex >= 0,
+              selectedImportedIndex < importedItems.count else {
+            return nil
+        }
+        return importedItems[selectedImportedIndex]
+    }
+
+    var currentImportedAspectRatio: CGFloat? {
+        currentImportedItem?.aspectRatio
+    }
+
+    private var stagedImportDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("SpektraImported", isDirectory: true)
+    }
+
+    func cleanStagedImportDirectory() {
+        try? FileManager.default.removeItem(at: stagedImportDirectory)
+    }
+
+    private func releaseSecurityScopedURLs() {
+        for url in activeSecurityScopedURLs {
+            url.stopAccessingSecurityScopedResource()
+        }
+        activeSecurityScopedURLs.removeAll()
+    }
+
+    @MainActor
+    private func topPresenterViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        guard var top = activeScene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            ?? activeScene?.windows.first?.rootViewController else {
+            return nil
+        }
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+        }
+        return top
+    }
+
+    private func presentPicker(_ picker: UIViewController) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.activeDrawer = nil
+            guard let host = self.topPresenterViewController() else { return }
+            if host.presentedViewController != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                    self?.topPresenterViewController()?.present(picker, animated: true)
+                }
+            } else {
+                host.present(picker, animated: true)
+            }
+        }
+    }
+
+    func presentPhotosImportPicker() {
+        guard !isRecording, !isLoadingImport, !isDevelopingImport else { return }
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = 0
+        config.preferredAssetRepresentationMode = .current
+        config.selection = .ordered
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        presentPicker(picker)
+    }
+
+    func presentFilesImportPicker() {
+        guard !isRecording, !isLoadingImport, !isDevelopingImport else { return }
+        var types: [UTType] = [.image, .rawImage]
+        for ext in Self.rawExtensions.sorted() {
+            if let t = UTType(filenameExtension: ext) ?? UTType(filenameExtension: ext, conformingTo: .data),
+               !types.contains(t) {
+                types.append(t)
+            }
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types)
+        picker.allowsMultipleSelection = true
+        picker.delegate = self
+        presentPicker(picker)
+    }
+
+    func presentFolderImportPicker() {
+        guard !isRecording, !isLoadingImport, !isDevelopingImport else { return }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
+        picker.allowsMultipleSelection = true
+        picker.delegate = self
+        presentPicker(picker)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard !results.isEmpty else { return }
+
+        DispatchQueue.main.async {
+            self.isLoadingImport = true
+        }
+
+        let dir = stagedImportDirectory
+        importLoadQueue.async { [weak self] in
+            guard let self else { return }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+            let group = DispatchGroup()
+            let lock = NSLock()
+            var stagedByIndex: [Int: (URL, String)] = [:]
+
+            for (idx, item) in results.enumerated() {
+                let provider = item.itemProvider
+                let preferredId: String
+                if let rawId = provider.registeredTypeIdentifiers.first(where: { id in
+                    UTType(id)?.conforms(to: .rawImage) == true
+                }) {
+                    preferredId = rawId
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.rawImage.identifier) {
+                    preferredId = UTType.rawImage.identifier
+                } else if let imgId = provider.registeredTypeIdentifiers.first(where: { id in
+                    UTType(id)?.conforms(to: .image) == true
+                }) {
+                    preferredId = imgId
+                } else {
+                    continue
+                }
+
+                group.enter()
+                let suggested = provider.suggestedName
+                provider.loadFileRepresentation(forTypeIdentifier: preferredId) { tempURL, _ in
+                    defer { group.leave() }
+                    guard let tempURL else { return }
+                    let ext = tempURL.pathExtension.isEmpty
+                        ? (UTType(preferredId)?.preferredFilenameExtension ?? "heic")
+                        : tempURL.pathExtension
+                    let dst = dir.appendingPathComponent(String(format: "%04d_%@.%@", idx, UUID().uuidString, ext))
+                    do {
+                        try FileManager.default.copyItem(at: tempURL, to: dst)
+                        let name = suggested ?? tempURL.deletingPathExtension().lastPathComponent
+                        lock.lock()
+                        stagedByIndex[idx] = (dst, name)
+                        lock.unlock()
+                    } catch {}
+                }
+            }
+
+            group.wait()
+            let ordered = stagedByIndex.keys.sorted().compactMap { stagedByIndex[$0] }
+            guard !ordered.isEmpty else {
+                DispatchQueue.main.async {
+                    self.isLoadingImport = false
+                    self.showToast(String(localized: "Could not load the photo."))
+                }
+                return
+            }
+            self.loadImportedEntries(
+                ordered.map { (url: $0.0, name: $0.1, isStagedTemp: true) },
+                newScopedRoots: []
+            )
+        }
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard !urls.isEmpty else { return }
+
+        DispatchQueue.main.async {
+            self.isLoadingImport = true
+        }
+
+        importLoadQueue.async { [weak self] in
+            guard let self else { return }
+            var scopedRoots: [URL] = []
+            var entries: [(url: URL, name: String, isStagedTemp: Bool)] = []
+            var seenPaths = Set<String>()
+
+            for picked in urls {
+                if picked.startAccessingSecurityScopedResource() {
+                    scopedRoots.append(picked)
+                }
+                let isDir = ((try? picked.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true) || picked.hasDirectoryPath
+                if isDir {
+                    if let enumerator = FileManager.default.enumerator(
+                        at: picked,
+                        includingPropertiesForKeys: [.isRegularFileKey, .isHiddenKey],
+                        options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                    ) {
+                        var folderURLs: [URL] = []
+                        for case let fileURL as URL in enumerator {
+                            let ext = fileURL.pathExtension.lowercased()
+                            guard Self.supportedImportExtensions.contains(ext) else { continue }
+                            folderURLs.append(fileURL)
+                        }
+                        folderURLs.sort {
+                            $0.path.localizedStandardCompare($1.path) == .orderedAscending
+                        }
+                        for fileURL in folderURLs {
+                            let canonical = fileURL.standardizedFileURL.path
+                            if seenPaths.insert(canonical).inserted {
+                                entries.append((fileURL, fileURL.deletingPathExtension().lastPathComponent, false))
+                            }
+                        }
+                    }
+                } else {
+                    let ext = picked.pathExtension.lowercased()
+                    let supported = Self.supportedImportExtensions.contains(ext)
+                        || (UTType(filenameExtension: ext)?.conforms(to: .image) == true)
+                        || (UTType(filenameExtension: ext)?.conforms(to: .rawImage) == true)
+                    if supported {
+                        let canonical = picked.standardizedFileURL.path
+                        if seenPaths.insert(canonical).inserted {
+                            entries.append((picked, picked.deletingPathExtension().lastPathComponent, false))
+                        }
+                    }
+                }
+            }
+
+            guard !entries.isEmpty else {
+                for u in scopedRoots { u.stopAccessingSecurityScopedResource() }
+                DispatchQueue.main.async {
+                    self.isLoadingImport = false
+                    self.showToast(String(localized: "No supported photos or RAW files found."))
+                }
+                return
+            }
+
+            self.loadImportedEntries(entries, newScopedRoots: scopedRoots)
+        }
+    }
+
+    private func loadImportedEntries(
+        _ entries: [(url: URL, name: String, isStagedTemp: Bool)],
+        newScopedRoots: [URL]
+    ) {
+        let eagerThumbnailLimit = 16
+        var built: [ImportedPhotoItem] = []
+        built.reserveCapacity(entries.count)
+        for (idx, entry) in entries.enumerated() {
+            autoreleasepool {
+                if let item = Self.makeImportedPhotoItem(
+                    url: entry.url,
+                    displayName: entry.name,
+                    isStagedTemp: entry.isStagedTemp,
+                    includeThumbnail: idx < eagerThumbnailLimit
+                ) {
+                    built.append(item)
+                }
+            }
+        }
+
+        guard !built.isEmpty else {
+            for u in newScopedRoots { u.stopAccessingSecurityScopedResource() }
+            DispatchQueue.main.async {
+                self.isLoadingImport = false
+                self.showToast(String(localized: "Could not load the photo."))
+            }
+            return
+        }
+
+        let deferredItems = Array(built.dropFirst(eagerThumbnailLimit)).map { (id: $0.id, url: $0.url) }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if !self.isImportMode {
+                self.savedCameraEVBias = self.evBias
+                self.savedCameraWBKelvin = self.wbKelvin
+                self.savedCameraWBLocked = self.isWBLocked
+                self.savedCameraLiveKelvin = self.telemetry.liveKelvin
+                self.savedCameraCaptureAngle = self.captureAngle
+            }
+
+            let previousTempURLs = self.importedItems.filter(\.isStagedTemp).map(\.url)
+            self.releaseSecurityScopedURLs()
+            self.activeSecurityScopedURLs = newScopedRoots
+            for oldTemp in previousTempURLs {
+                try? FileManager.default.removeItem(at: oldTemp)
+            }
+
+            self.importStateLock.lock()
+            self.importSessionGen &+= 1
+            let activeBatchGen = self.importSessionGen
+            self.importStateLock.unlock()
+
+            self.sessionQueue.async { [weak self] in
+                guard let self else { return }
+                if self.session.isRunning {
+                    self.session.stopRunning()
+                }
+            }
+
+            if let drawer = self.activeDrawer, drawer == .lensZoom || drawer == .shutter || drawer == .iso {
+                self.activeDrawer = nil
+            }
+            self.focusReticlePoint = nil
+            self.importedItems = built
+            self.selectedImportedIndex = 0
+            self.captureAngle = 90
+            self.isImportMode = true
+            self.wbKelvin = 0
+            self.evBias = 0
+            self.isLoadingImport = false
+            self.telemetry.liveKelvin = Int(round(built[0].asShotKelvin / 50.0)) * 50
+            self.scheduleImportPreviewRender(reloadSource: true)
+
+            if !deferredItems.isEmpty {
+                self.populateDeferredThumbnails(deferredItems, expectedGen: activeBatchGen)
+            }
+        }
+    }
+
+    private func populateDeferredThumbnails(_ targets: [(id: UUID, url: URL)], expectedGen: UInt64) {
+        importLoadQueue.async { [weak self] in
+            guard let self else { return }
+            var batch: [(UUID, UIImage)] = []
+            batch.reserveCapacity(8)
+
+            let flushBatch = { [weak self] (pairs: [(UUID, UIImage)]) in
+                guard !pairs.isEmpty else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isImportMode else { return }
+                    let map = Dictionary(uniqueKeysWithValues: pairs)
+                    for idx in self.importedItems.indices {
+                        if let thumb = map[self.importedItems[idx].id] {
+                            self.importedItems[idx].thumbnail = thumb
+                        }
+                    }
+                }
+            }
+
+            for target in targets {
+                self.importStateLock.lock()
+                let stillSameBatch = self.isImportModeSnapshot && self.importSessionGen >= expectedGen
+                self.importStateLock.unlock()
+                guard stillSameBatch else { return }
+
+                var loadedThumb: UIImage?
+                autoreleasepool {
+                    if let readableURL = Self.ensureUbiquitousFileAvailable(target.url),
+                       let src = CGImageSourceCreateWithURL(readableURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) {
+                        loadedThumb = Self.loadThumbnailImage(from: src)
+                    }
+                }
+                if let loadedThumb {
+                    batch.append((target.id, loadedThumb))
+                    if batch.count >= 8 {
+                        let copy = batch
+                        batch.removeAll(keepingCapacity: true)
+                        flushBatch(copy)
+                    }
+                }
+            }
+            flushBatch(batch)
+        }
+    }
+
+    func selectImportedPhoto(at index: Int) {
+        guard isImportMode,
+              index >= 0,
+              index < importedItems.count,
+              index != selectedImportedIndex else {
+            return
+        }
+        importStateLock.lock()
+        importSessionGen &+= 1
+        importStateLock.unlock()
+        selectedImportedIndex = index
+        let item = importedItems[index]
+        if wbKelvin == 0 {
+            telemetry.liveKelvin = Int(round(item.asShotKelvin / 50.0)) * 50
+        }
+        scheduleImportPreviewRender(reloadSource: true)
+    }
+
+    func exitImportMode() {
+        guard isImportMode else { return }
+        importStateLock.lock()
+        importSessionGen &+= 1
+        importNeedsSourceReload = false
+        importNeedsPreviewRender = false
+        importStateLock.unlock()
+
+        let tempURLs = importedItems.filter(\.isStagedTemp).map(\.url)
+        isImportMode = false
+        captureAngle = savedCameraCaptureAngle
+        importedItems.removeAll()
+        selectedImportedIndex = 0
+        importDevelopProgress = nil
+        telemetry.liveKelvin = savedCameraLiveKelvin
+        isWBLocked = savedCameraWBLocked
+        wbKelvin = savedCameraWBKelvin
+        evBias = savedCameraEVBias
+        if activeDrawer == .evBias || activeDrawer == .whiteBalance {
+            activeDrawer = nil
+        }
+
+        canvasCoordinator?.clear()
+        releaseSecurityScopedURLs()
+        importLoadQueue.async {
+            for u in tempURLs {
+                try? FileManager.default.removeItem(at: u)
+            }
+        }
+        importRenderQueue.async { [weak self] in
+            self?.engine?.clearImportedPreviewTextures()
+        }
+        sessionQueue.async { [weak self] in
+            guard let self, !self.isImportModeSnapshot else { return }
+            self.setupSessionIfNeeded()
+            if !self.session.isRunning {
+                self.session.startRunning()
+            }
+        }
+    }
+
+    private static func ensureUbiquitousFileAvailable(_ url: URL) -> URL? {
+        if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+           values.isUbiquitousItem == true,
+           values.ubiquitousItemDownloadingStatus != .current {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            var coordError: NSError?
+            var resolvedURL: URL?
+            let coordinator = NSFileCoordinator(filePresenter: nil)
+            coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &coordError) { newURL in
+                resolvedURL = newURL
+            }
+            if coordError != nil {
+                return nil
+            }
+            return resolvedURL ?? url
+        }
+        return url
+    }
+
+    private static func loadThumbnailImage(from src: CGImageSource) -> UIImage? {
+        let fastOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageIfAbsent: false,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 160
+        ]
+        if let embedded = CGImageSourceCreateThumbnailAtIndex(src, 0, fastOpts as CFDictionary) {
+            return UIImage(cgImage: embedded)
+        }
+        let decodeOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 160
+        ]
+        guard let decoded = CGImageSourceCreateThumbnailAtIndex(src, 0, decodeOpts as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: decoded)
+    }
+
+    private static func makeImportedPhotoItem(
+        url: URL,
+        displayName: String,
+        isStagedTemp: Bool,
+        includeThumbnail: Bool
+    ) -> ImportedPhotoItem? {
+        guard let readableURL = ensureUbiquitousFileAvailable(url) else { return nil }
+
+        let ext = readableURL.pathExtension.lowercased()
+        let isRaw = rawExtensions.contains(ext) || (UTType(filenameExtension: ext)?.conforms(to: .rawImage) == true)
+        guard let src = CGImageSourceCreateWithURL(readableURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
+        }
+
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let exif = props?[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        var w = props?[kCGImagePropertyPixelWidth] as? Int
+            ?? exif?[kCGImagePropertyExifPixelXDimension] as? Int
+            ?? 0
+        var h = props?[kCGImagePropertyPixelHeight] as? Int
+            ?? exif?[kCGImagePropertyExifPixelYDimension] as? Int
+            ?? 0
+        let orient = props?[kCGImagePropertyOrientation] as? UInt32 ?? 1
+        if orient >= 5 && orient <= 8 {
+            swap(&w, &h)
+        }
+        if (w <= 0 || h <= 0), isRaw, let rf = CIRAWFilter(imageURL: readableURL) {
+            let ns = rf.nativeSize
+            if ns.width > 0, ns.height > 0 {
+                w = Int(round(ns.width))
+                h = Int(round(ns.height))
+                if orient >= 5 && orient <= 8 {
+                    swap(&w, &h)
+                }
+            }
+        }
+
+        let focalText: String = {
+            if let f35 = exif?[kCGImagePropertyExifFocalLenIn35mmFilm] as? Double, f35 > 0 {
+                return "\(Int(round(f35)))mm"
+            }
+            if let f = exif?[kCGImagePropertyExifFocalLength] as? Double, f > 0 {
+                return "\(Int(round(f)))mm"
+            }
+            return "—"
+        }()
+
+        let shutterText: String = {
+            guard let t = exif?[kCGImagePropertyExifExposureTime] as? Double, t > 0 else { return "—" }
+            if t < 0.4 {
+                return "1/\(max(Int(round(1.0 / t)), 1))"
+            }
+            return String(format: "%.1fs", t)
+        }()
+
+        let isoText: String = {
+            if let arr = exif?[kCGImagePropertyExifISOSpeedRatings] as? [NSNumber], let first = arr.first {
+                return "\(first.intValue)"
+            }
+            return "—"
+        }()
+
+        let thumbImg = includeThumbnail ? loadThumbnailImage(from: src) : nil
+        let badge = ext.isEmpty ? (isRaw ? "RAW" : "IMG") : ext.uppercased()
+
+        return ImportedPhotoItem(
+            id: UUID(),
+            url: readableURL,
+            displayName: displayName,
+            formatBadge: badge,
+            isRaw: isRaw,
+            isStagedTemp: isStagedTemp,
+            pixelWidth: w,
+            pixelHeight: h,
+            exifFocalText: focalText,
+            exifShutterText: shutterText,
+            exifISOText: isoText,
+            thumbnail: thumbImg,
+            asShotKelvin: 5200,
+            rawBaselineLiftEV: 0.0,
+            isCalibrated: !isRaw
+        )
+    }
+
+    func scheduleImportPreviewRender(reloadSource: Bool) {
+        importStateLock.lock()
+        if reloadSource { importNeedsSourceReload = true }
+        importNeedsPreviewRender = true
+        let shouldLaunch = !importWorkerRunning
+        if shouldLaunch { importWorkerRunning = true }
+        importStateLock.unlock()
+
+        guard shouldLaunch else { return }
+        importRenderQueue.async { [weak self] in
+            self?.runImportPreviewLoop()
+        }
+    }
+
+    private func runImportPreviewLoop() {
+        while true {
+            importStateLock.lock()
+            let doReload = importNeedsSourceReload
+            let doRender = importNeedsPreviewRender
+            let gen = importSessionGen
+            importNeedsSourceReload = false
+            importNeedsPreviewRender = false
+            if !doReload && !doRender {
+                importWorkerRunning = false
+                importStateLock.unlock()
+                return
+            }
+            importStateLock.unlock()
+
+            var snapshotItem: ImportedPhotoItem?
+            var snapshotIndex: Int = 0
+            var snapshotWB: Float = 0
+            var snapshotEV: Float = 0
+            var snapshotParams = SpectralFilmParameters()
+            var stillImporting = false
+
+            DispatchQueue.main.sync {
+                stillImporting = self.isImportMode
+                snapshotIndex = self.selectedImportedIndex
+                if stillImporting, snapshotIndex >= 0, snapshotIndex < self.importedItems.count {
+                    snapshotItem = self.importedItems[snapshotIndex]
+                }
+                snapshotWB = self.wbKelvin
+                snapshotEV = self.evBias
+                snapshotParams = self.params
+            }
+
+            guard stillImporting, var activeItem = snapshotItem, let engine = self.engine else {
+                continue
+            }
+
+            if doReload {
+                var reloadSuccess = false
+                autoreleasepool {
+                    if let decoded = self.decodeImportedImages(
+                        for: activeItem,
+                        wbKelvin: snapshotWB,
+                        preserveHDR: true,
+                        previewMaxEdge: 2400
+                    ) {
+                        let linExt = decoded.linearImage.extent
+                        let fullW = activeItem.pixelWidth > 0 ? activeItem.pixelWidth : Int(round(linExt.width))
+                        let fullH = activeItem.pixelHeight > 0 ? activeItem.pixelHeight : Int(round(linExt.height))
+                        if !activeItem.isCalibrated || activeItem.pixelWidth <= 0 || activeItem.pixelHeight <= 0 {
+                            activeItem.asShotKelvin = decoded.asShotKelvin
+                            activeItem.rawBaselineLiftEV = decoded.rawBaselineLiftEV
+                            activeItem.isCalibrated = true
+                            let updatedItem = ImportedPhotoItem(
+                                id: activeItem.id,
+                                url: activeItem.url,
+                                displayName: activeItem.displayName,
+                                formatBadge: activeItem.formatBadge,
+                                isRaw: activeItem.isRaw,
+                                isStagedTemp: activeItem.isStagedTemp,
+                                pixelWidth: fullW,
+                                pixelHeight: fullH,
+                                exifFocalText: activeItem.exifFocalText,
+                                exifShutterText: activeItem.exifShutterText,
+                                exifISOText: activeItem.exifISOText,
+                                thumbnail: activeItem.thumbnail,
+                                asShotKelvin: decoded.asShotKelvin,
+                                rawBaselineLiftEV: decoded.rawBaselineLiftEV,
+                                isCalibrated: true
+                            )
+                            activeItem = updatedItem
+                            let capturedIdx = snapshotIndex
+                            DispatchQueue.main.async {
+                                guard self.isImportMode,
+                                      capturedIdx < self.importedItems.count,
+                                      self.importedItems[capturedIdx].id == updatedItem.id else { return }
+                                self.importedItems[capturedIdx] = updatedItem
+                                if self.wbKelvin == 0 && self.selectedImportedIndex == capturedIdx {
+                                    self.telemetry.liveKelvin = Int(round(updatedItem.asShotKelvin / 50.0)) * 50
+                                }
+                            }
+                        }
+                        reloadSuccess = engine.prepareImportedPreviewTextures(
+                            linearImage: decoded.linearImage,
+                            displayImage: decoded.displayImage,
+                            maxLongEdge: 2400
+                        )
+                    }
+                }
+                if !reloadSuccess {
+                    engine.clearImportedPreviewTextures()
+                    self.canvasCoordinator?.clear()
+                    self.showToast(String(localized: "Could not load the photo."))
+                    continue
+                }
+            }
+
+            var effectiveParams = snapshotParams
+            effectiveParams.filmExposureEV += snapshotEV + activeItem.rawBaselineLiftEV
+
+            let sema = DispatchSemaphore(value: 0)
+            var renderedTex: MTLTexture?
+            engine.renderImportedPreview(params: effectiveParams) { tex in
+                renderedTex = tex
+                sema.signal()
+            }
+            sema.wait()
+
+            importStateLock.lock()
+            let currentGen = importSessionGen
+            importStateLock.unlock()
+
+            if currentGen == gen, let outTex = renderedTex {
+                canvasCoordinator?.present(texture: outTex)
+            }
+        }
+    }
+
+    private func decodeImportedImages(
+        for item: ImportedPhotoItem,
+        wbKelvin: Float,
+        preserveHDR: Bool,
+        previewMaxEdge: CGFloat?
+    ) -> (linearImage: CIImage, displayImage: CIImage, asShotKelvin: Float, rawBaselineLiftEV: Float)? {
+        guard let readableURL = Self.ensureUbiquitousFileAvailable(item.url) else {
+            return nil
+        }
+
+        if item.isRaw, let linearFilter = CIRAWFilter(imageURL: readableURL) {
+            let asShotTemp = linearFilter.neutralTemperature.isFinite && linearFilter.neutralTemperature > 1500
+                ? min(max(linearFilter.neutralTemperature, 2000), 12000)
+                : 5200
+
+            let lensCorr = linearFilter.isLensCorrectionSupported
+            linearFilter.isLensCorrectionEnabled = lensCorr
+            linearFilter.isDraftModeEnabled = false
+            linearFilter.boostAmount = 0
+            linearFilter.boostShadowAmount = 0
+            linearFilter.localToneMapAmount = 0
+            linearFilter.isGamutMappingEnabled = false
+            linearFilter.extendedDynamicRangeAmount = preserveHDR ? 1.0 : 0.0
+
+            if let maxEdge = previewMaxEdge {
+                let nativeMax = max(linearFilter.nativeSize.width, linearFilter.nativeSize.height)
+                if nativeMax > maxEdge && nativeMax > 0 {
+                    linearFilter.scaleFactor = Float(min(max(maxEdge / nativeMax, 0.125), 1.0))
+                }
+            }
+            if wbKelvin > 0 {
+                linearFilter.neutralTemperature = wbKelvin
+            }
+
+            guard let linearCI = linearFilter.outputImage else { return nil }
+
+            var displayCI = linearCI
+            let calibrationScale: Float = previewMaxEdge != nil ? linearFilter.scaleFactor : 0.125
+            if previewMaxEdge != nil || !item.isCalibrated, let dispFilter = CIRAWFilter(imageURL: readableURL) {
+                dispFilter.isLensCorrectionEnabled = lensCorr
+                dispFilter.isDraftModeEnabled = false
+                dispFilter.scaleFactor = calibrationScale
+                if let outDisp = dispFilter.outputImage {
+                    displayCI = outDisp
+                }
+            }
+
+            let liftEV: Float
+            if item.isCalibrated {
+                liftEV = item.rawBaselineLiftEV
+            } else if wbKelvin > 0, let asShotLinFilter = CIRAWFilter(imageURL: readableURL) {
+                asShotLinFilter.isLensCorrectionEnabled = lensCorr
+                asShotLinFilter.isDraftModeEnabled = false
+                asShotLinFilter.boostAmount = 0
+                asShotLinFilter.boostShadowAmount = 0
+                asShotLinFilter.localToneMapAmount = 0
+                asShotLinFilter.isGamutMappingEnabled = false
+                asShotLinFilter.extendedDynamicRangeAmount = preserveHDR ? 1.0 : 0.0
+                asShotLinFilter.scaleFactor = calibrationScale
+                let refLin = asShotLinFilter.outputImage ?? linearCI
+                liftEV = measureRawBaselineLiftEV(linearImage: refLin, displayImage: displayCI)
+            } else {
+                liftEV = measureRawBaselineLiftEV(linearImage: linearCI, displayImage: displayCI)
+            }
+            return (linearCI, displayCI, asShotTemp, liftEV)
+        }
+
+        let opts: [CIImageOption: Any] = [
+            .applyOrientationProperty: true,
+            .expandToHDR: preserveHDR
+        ]
+        guard var baseCI = CIImage(contentsOf: readableURL, options: opts) else {
+            return nil
+        }
+
+        if baseCI.colorSpace == nil,
+           let src = CGImageSourceCreateWithURL(readableURL as CFURL, nil),
+           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+            let isFloat = props[kCGImagePropertyIsFloat] as? Bool ?? false
+            let depth = props[kCGImagePropertyDepth] as? Int ?? 8
+            if (isFloat || depth >= 16), let lp = Self.linearProPhotoSpace {
+                baseCI = baseCI.matchedToWorkingSpace(from: lp) ?? baseCI
+            }
+        }
+
+        let displayCI = baseCI
+        var linearCI = baseCI
+        if wbKelvin > 0 {
+            let tt = CIFilter.temperatureAndTint()
+            tt.inputImage = linearCI
+            tt.neutral = CIVector(x: CGFloat(wbKelvin), y: 0)
+            tt.targetNeutral = CIVector(x: 5200, y: 0)
+            if let adapted = tt.outputImage {
+                linearCI = adapted
+            }
+        }
+        return (linearCI, displayCI, 5200, 0.0)
+    }
+
+    private func measureRawBaselineLiftEV(linearImage: CIImage, displayImage: CIImage) -> Float {
+        guard let linearP3 = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3) else { return 0.0 }
+        let side = 24
+        let linExt = linearImage.extent
+        let dispExt = displayImage.extent
+        guard linExt.width > 1, linExt.height > 1, dispExt.width > 1, dispExt.height > 1 else { return 0.0 }
+
+        let linSmall = linearImage
+            .transformed(by: CGAffineTransform(translationX: -linExt.minX, y: -linExt.minY))
+            .transformed(by: CGAffineTransform(scaleX: CGFloat(side) / linExt.width, y: CGFloat(side) / linExt.height))
+        let dispSmall = displayImage
+            .transformed(by: CGAffineTransform(translationX: -dispExt.minX, y: -dispExt.minY))
+            .transformed(by: CGAffineTransform(scaleX: CGFloat(side) / dispExt.width, y: CGFloat(side) / dispExt.height))
+
+        var linBuf = [Float](repeating: 0, count: side * side * 4)
+        var dispBuf = [Float](repeating: 0, count: side * side * 4)
+        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        photoCIContext.render(linSmall, toBitmap: &linBuf, rowBytes: side * 16, bounds: rect, format: .RGBAf, colorSpace: linearP3)
+        photoCIContext.render(dispSmall, toBitmap: &dispBuf, rowBytes: side * 16, bounds: rect, format: .RGBAf, colorSpace: linearP3)
+
+        var ratios: [Float] = []
+        ratios.reserveCapacity(side * side)
+        for i in 0..<(side * side) {
+            let yL = 0.2126 * linBuf[4 * i] + 0.7152 * linBuf[4 * i + 1] + 0.0722 * linBuf[4 * i + 2]
+            let yD = 0.2126 * dispBuf[4 * i] + 0.7152 * dispBuf[4 * i + 1] + 0.0722 * dispBuf[4 * i + 2]
+            if yL > 0.004 && yD > 0.008 && yD < 0.82 && yL.isFinite && yD.isFinite {
+                ratios.append(yD / yL)
+            }
+        }
+        guard !ratios.isEmpty else { return 0.0 }
+        ratios.sort()
+        let medianRatio = ratios[ratios.count / 2]
+        guard medianRatio > 0.1, medianRatio.isFinite else { return 0.0 }
+        return min(max(log2(medianRatio), -0.8), 2.0)
+    }
+
+    // MARK: - 导入照片 / RAW 全尺寸冲印导出（单张与批量）
+
+    @MainActor
+    func saveCurrentImportedPhoto() {
+        guard isImportMode,
+              !isDevelopingImport,
+              selectedImportedIndex >= 0,
+              selectedImportedIndex < importedItems.count else {
+            return
+        }
+        let item = importedItems[selectedImportedIndex]
+        developAndSaveImportedBatch([item])
+    }
+
+    @MainActor
+    func saveAllImportedPhotos() {
+        guard isImportMode, !isDevelopingImport, !importedItems.isEmpty else { return }
+        developAndSaveImportedBatch(importedItems)
+    }
+
+    @MainActor
+    private func developAndSaveImportedBatch(_ items: [ImportedPhotoItem]) {
+        guard !items.isEmpty else { return }
+        isDevelopingImport = true
+        importDevelopProgress = items.count > 1 ? "1/\(items.count)" : nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+
+        let baseParams = params
+        let currentEV = evBias
+        let currentWB = wbKelvin
+        let fileFormat = exportFileFormat
+        let colorGamut = exportColorGamut
+        let dimLimit = exportDimensionLimit
+        let hdrEnabled = exportHDREnabled
+        let rebateStyle = activePhotoRebateStyle
+        let rebateOrientation = filmRebateOrientation
+        let safeFilmIdx = min(max(baseParams.filmIndex, 0), SpectralCatalog.films.count - 1)
+        let activeFilm = SpectralCatalog.films[safeFilmIdx]
+        let rebateText = resolvedRebateImprint(for: activeFilm)
+        let singleRebateFrame = previewRebateFrameNumber
+        let isMonochromeFilm = activeFilm.category == .blackAndWhite
+        let basePresetLabel = selectedExportPreset?.name ?? "\(fileFormat.label) · \(colorGamut.shortLabel)"
+        let presetLabel = rebateStyle == .none ? basePresetLabel : "\(rebateStyle.shortTag) · \(basePresetLabel)"
+
+        ensurePhotosAddAuthorization { [weak self] authorized in
+            guard let self else { return }
+            guard authorized else {
+                DispatchQueue.main.async {
+                    self.isDevelopingImport = false
+                    self.importDevelopProgress = nil
+                    self.showToast(String(localized: "Could not save. Check Photos access in Settings."))
+                }
+                return
+            }
+
+            self.photoQueue.async {
+                var savedCount = 0
+                var lastWidth = 0
+                var lastHeight = 0
+
+                for (idx, item) in items.enumerated() {
+                    if items.count > 1 {
+                        let progressText = "\(idx + 1)/\(items.count)"
+                        DispatchQueue.main.async {
+                            self.importDevelopProgress = progressText
+                        }
+                    }
+
+                    var encodedPayload: Data?
+                    autoreleasepool {
+                        guard let decoded = self.decodeImportedImages(
+                            for: item,
+                            wbKelvin: currentWB,
+                            preserveHDR: hdrEnabled,
+                            previewMaxEdge: nil
+                        ),
+                        let photoEngine = self.photoEngine else {
+                            return
+                        }
+
+                        if !item.isCalibrated {
+                            let itemID = item.id
+                            let measuredKelvin = decoded.asShotKelvin
+                            let measuredLift = decoded.rawBaselineLiftEV
+                            DispatchQueue.main.async {
+                                guard self.isImportMode,
+                                      let foundIdx = self.importedItems.firstIndex(where: { $0.id == itemID }) else { return }
+                                self.importedItems[foundIdx].asShotKelvin = measuredKelvin
+                                self.importedItems[foundIdx].rawBaselineLiftEV = measuredLift
+                                self.importedItems[foundIdx].isCalibrated = true
+                            }
+                        }
+
+                        var itemParams = baseParams
+                        itemParams.filmExposureEV += currentEV + decoded.rawBaselineLiftEV
+
+                        guard var developed = photoEngine.renderStillPhoto(
+                            inputCIImage: decoded.linearImage,
+                            params: itemParams,
+                            outputDisplayP3: colorGamut == .displayP3,
+                            preserveHDR: hdrEnabled
+                        ) else {
+                            return
+                        }
+
+                        let itemFrameNumber = items.count > 1 ? (idx + 1) : singleRebateFrame
+                        developed = FilmRebatePhotoCompositor.composeAndScale(
+                            developedPhoto: developed,
+                            dimensionLimit: dimLimit,
+                            style: rebateStyle,
+                            orientation: rebateOrientation,
+                            filmName: rebateText,
+                            frameNumber: itemFrameNumber,
+                            isMonochrome: isMonochromeFilm
+                        )
+
+                        guard let outColorSpace = CGColorSpace(
+                            name: colorGamut == .displayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB
+                        ) else {
+                            return
+                        }
+
+                        let sdrImage = developed.applyingFilter("CIColorClamp", parameters: [
+                            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                            "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
+                        ])
+
+                        var repOptions: [CIImageRepresentationOption: Any] = [
+                            CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.96
+                        ]
+                        if hdrEnabled && fileFormat != .tiff16 {
+                            repOptions[.hdrImage] = developed
+                        }
+
+                        switch fileFormat {
+                        case .heif:
+                            encodedPayload = self.photoCIContext.heifRepresentation(
+                                of: sdrImage,
+                                format: .RGBA8,
+                                colorSpace: outColorSpace,
+                                options: repOptions
+                            )
+                        case .jpeg:
+                            encodedPayload = self.photoCIContext.jpegRepresentation(
+                                of: sdrImage,
+                                colorSpace: outColorSpace,
+                                options: repOptions
+                            )
+                        case .tiff16:
+                            let tiffSpace = hdrEnabled
+                                ? CGColorSpace(name: colorGamut == .displayP3 ? CGColorSpace.extendedLinearDisplayP3 : CGColorSpace.extendedLinearSRGB)!
+                                : outColorSpace
+                            encodedPayload = self.photoCIContext.tiffRepresentation(
+                                of: hdrEnabled ? developed : sdrImage,
+                                format: hdrEnabled ? .RGBAh : .RGBA16,
+                                colorSpace: tiffSpace,
+                                options: [:]
+                            )
+                        }
+
+                        lastWidth = Int(round(developed.extent.width))
+                        lastHeight = Int(round(developed.extent.height))
+                    }
+
+                    if let data = encodedPayload {
+                        let saveSema = DispatchSemaphore(value: 0)
+                        var saveOK = false
+                        let ext = fileFormat.fileType.preferredFilenameExtension ?? "heic"
+                        let cleanStem = item.displayName.isEmpty ? "SpektraPrint" : item.displayName
+                        PHPhotoLibrary.shared().performChanges({
+                            let opts = PHAssetResourceCreationOptions()
+                            opts.uniformTypeIdentifier = fileFormat.fileType.identifier
+                            opts.originalFilename = "\(cleanStem)_Spektra.\(ext)"
+                            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: opts)
+                        }, completionHandler: { success, _ in
+                            saveOK = success
+                            saveSema.signal()
+                        })
+                        saveSema.wait()
+                        if saveOK { savedCount += 1 }
+                    }
+                }
+
+                DispatchQueue.main.async {
+                    self.isDevelopingImport = false
+                    self.importDevelopProgress = nil
+                    if savedCount > 0 && items.count == 1 && rebateStyle != .none && self.importedItems.count <= 1 {
+                        self.rebateFrameNumber = (self.rebateFrameNumber % 36) + 1
+                    }
+                    let failedCount = items.count - savedCount
+                    if savedCount == 0 {
+                        self.showToast(String(localized: "Could not process the film look. Try again."))
+                    } else if items.count == 1 {
+                        let msg = String(
+                            format: NSLocalizedString("Saved %@×%@ · %@", comment: ""),
+                            String(lastWidth),
+                            String(lastHeight),
+                            presetLabel
+                        )
+                        self.showToast(msg)
+                    } else if failedCount > 0 {
+                        let msg = String(
+                            format: NSLocalizedString("Saved %@ photos (%@ failed)", comment: ""),
+                            String(savedCount),
+                            String(failedCount)
+                        )
+                        self.showToast(msg)
+                    } else {
+                        let msg = String(
+                            format: NSLocalizedString("Saved %@ photos · %@", comment: ""),
+                            String(savedCount),
+                            presetLabel
+                        )
+                        self.showToast(msg)
+                    }
+                }
+            }
+        }
+    }
+
+    private func ensurePhotosAddAuthorization(completion: @escaping (Bool) -> Void) {
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        switch status {
+        case .authorized, .limited:
+            completion(true)
+        case .notDetermined:
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                completion(newStatus == .authorized || newStatus == .limited)
+            }
+        default:
+            completion(false)
         }
     }
 }

@@ -13,11 +13,11 @@ enum DiffusionFilterFamily: Int, CaseIterable, Equatable {
 
     var displayName: String {
         switch self {
-        case .off:          return "无柔光镜"
-        case .blackProMist: return "黑柔 BPM"
-        case .glimmerglass: return "闪耀柔 GG"
-        case .proMist:      return "经典白柔"
-        case .cineBloom:    return "电影柔"
+        case .off:          return String(localized: "No Diffusion")
+        case .blackProMist: return String(localized: "Black Pro-Mist")
+        case .glimmerglass: return String(localized: "Glimmerglass")
+        case .proMist:      return String(localized: "White Diffusion")
+        case .cineBloom:    return String(localized: "Cinema Diffusion")
         }
     }
 
@@ -176,6 +176,16 @@ final class SpectralFilmMetalEngine {
     private var bloomBlurTex: MTLTexture?
     private var previewOutTextures: [MTLTexture] = []
     private var previewRingIndex: Int = 0
+
+    private var importedTexWidth: Int = 0
+    private var importedTexHeight: Int = 0
+    private var importedLinearTex: MTLTexture?
+    private var importedDisplayTex: MTLTexture?
+    private var importedQuarterTex: MTLTexture?
+    private var importedHaloTex: MTLTexture?
+    private var importedBloomTex: MTLTexture?
+    private var importedOutTextures: [MTLTexture] = []
+    private var importedOutRingIndex: Int = 0
 
     private var frameCounter: UInt32 = 1
 
@@ -544,6 +554,255 @@ final class SpectralFilmMetalEngine {
         guard commandBuffer.status == .completed else { return nil }
         return CIImage(mtlTexture: output, options: [.colorSpace: targetSpace])?.cropped(to: bounds)
     }
+
+    func clearImportedPreviewTextures() {
+        importedTexWidth = 0
+        importedTexHeight = 0
+        importedLinearTex = nil
+        importedDisplayTex = nil
+        importedQuarterTex = nil
+        importedHaloTex = nil
+        importedBloomTex = nil
+        importedOutTextures.removeAll()
+    }
+
+    func prepareImportedPreviewTextures(
+        linearImage: CIImage,
+        displayImage: CIImage,
+        maxLongEdge: Int = 2400
+    ) -> Bool {
+        let linOrigin = linearImage.transformed(by: CGAffineTransform(
+            translationX: -linearImage.extent.minX,
+            y: -linearImage.extent.minY
+        ))
+        let dispOrigin = displayImage.transformed(by: CGAffineTransform(
+            translationX: -displayImage.extent.minX,
+            y: -displayImage.extent.minY
+        ))
+        let srcW = linOrigin.extent.width
+        let srcH = linOrigin.extent.height
+        let dispW = dispOrigin.extent.width
+        let dispH = dispOrigin.extent.height
+        guard srcW > 1, srcH > 1, dispW > 1, dispH > 1,
+              let linearP3 = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3),
+              let displayP3 = CGColorSpace(name: CGColorSpace.displayP3),
+              let cmdBuf = commandQueue.makeCommandBuffer() else {
+            return false
+        }
+
+        let scale = min(1.0, CGFloat(maxLongEdge) / max(srcW, srcH))
+        let w = max(Int(round(srcW * scale)), 2)
+        let h = max(Int(round(srcH * scale)), 2)
+
+        if w != importedTexWidth || h != importedTexHeight || importedLinearTex == nil || importedDisplayTex == nil || importedOutTextures.count != 3 {
+            importedTexWidth = w
+            importedTexHeight = h
+
+            let linDesc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba16Float,
+                width: w,
+                height: h,
+                mipmapped: false
+            )
+            linDesc.usage = [.shaderRead, .shaderWrite, .renderTarget]
+            linDesc.storageMode = .private
+
+            let dispDesc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm,
+                width: w,
+                height: h,
+                mipmapped: false
+            )
+            dispDesc.usage = [.shaderRead, .shaderWrite, .renderTarget]
+            dispDesc.storageMode = .private
+
+            let blurScale = min(1.0, 960.0 / Double(max(w, h)))
+            let qW = max(Int(round(Double(w) * blurScale)), 1)
+            let qH = max(Int(round(Double(h) * blurScale)), 1)
+            let qDesc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba16Float,
+                width: qW,
+                height: qH,
+                mipmapped: false
+            )
+            qDesc.usage = [.shaderRead, .shaderWrite]
+            qDesc.storageMode = .private
+
+            let outDesc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm,
+                width: w,
+                height: h,
+                mipmapped: false
+            )
+            outDesc.usage = [.shaderRead, .shaderWrite]
+            outDesc.storageMode = .private
+
+            importedLinearTex = device.makeTexture(descriptor: linDesc)
+            importedDisplayTex = device.makeTexture(descriptor: dispDesc)
+            importedQuarterTex = device.makeTexture(descriptor: qDesc)
+            importedHaloTex = device.makeTexture(descriptor: qDesc)
+            importedBloomTex = device.makeTexture(descriptor: qDesc)
+
+            var ring: [MTLTexture] = []
+            for _ in 0..<3 {
+                if let t = device.makeTexture(descriptor: outDesc) {
+                    ring.append(t)
+                }
+            }
+            importedOutTextures = ring
+        }
+
+        guard let linTex = importedLinearTex,
+              let dispTex = importedDisplayTex,
+              importedOutTextures.count == 3 else {
+            return false
+        }
+
+        let targetW = CGFloat(w)
+        let targetH = CGFloat(h)
+        let linScaled = linOrigin
+            .transformed(by: CGAffineTransform(scaleX: targetW / srcW, y: targetH / srcH))
+            .transformed(by: CGAffineTransform(scaleX: 1, y: -1).translatedBy(x: 0, y: -targetH))
+        let dispScaled = dispOrigin
+            .transformed(by: CGAffineTransform(scaleX: targetW / dispW, y: targetH / dispH))
+            .transformed(by: CGAffineTransform(scaleX: 1, y: -1).translatedBy(x: 0, y: -targetH))
+
+        let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        ciContext.render(linScaled, to: linTex, commandBuffer: cmdBuf, bounds: bounds, colorSpace: linearP3)
+        ciContext.render(dispScaled, to: dispTex, commandBuffer: cmdBuf, bounds: bounds, colorSpace: displayP3)
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        return cmdBuf.status == .completed
+    }
+
+    func renderImportedPreview(
+        params: SpectralFilmParameters,
+        completion: @escaping (MTLTexture?) -> Void
+    ) {
+        guard let linTex = importedLinearTex,
+              let dispTex = importedDisplayTex,
+              let quarter = importedQuarterTex,
+              let halo = importedHaloTex,
+              let bloom = importedBloomTex,
+              importedOutTextures.count == 3,
+              let cmdBuf = commandQueue.makeCommandBuffer() else {
+            completion(nil)
+            return
+        }
+
+        let width = linTex.width
+        let height = linTex.height
+        importedOutRingIndex = (importedOutRingIndex + 1) % 3
+        let outTex = importedOutTextures[importedOutRingIndex]
+
+        updateSetupIfNeeded(params: params, inputColorSpace: "Display P3")
+
+        if needsPrintLutBake {
+            if let bakeEnc = cmdBuf.makeComputeCommandEncoder() {
+                bakeEnc.setComputePipelineState(bakePrintLutPipeline)
+                bakeEnc.setTexture(printLutTex, index: 0)
+                bakeEnc.setBuffer(pass2UniformsBuffer, offset: 0, index: 0)
+                bakeEnc.setBuffer(cam16CmaxBuffer, offset: 0, index: 1)
+                bakeEnc.setBytes(&cachedCmyBounds, length: 6 * 4, index: 2)
+                bakeEnc.dispatchThreadgroups(
+                    MTLSize(width: 8, height: 8, depth: 8),
+                    threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 8)
+                )
+                bakeEnc.endEncoding()
+            }
+            needsPrintLutBake = false
+        }
+
+        var pass1Params = [Float](repeating: 0, count: 16)
+        for i in 0..<9 { pass1Params[i] = cachedTcBMatrix[i] }
+        pass1Params[9] = pow(2.0, params.filmExposureEV)
+        pass1Params[10] = 2.0
+        pass1Params[15] = Float(cachedTcLutSide)
+
+        let diffusion = params.diffusionFamily.scatterFraction(strength: params.diffusionStrength)
+        let weights = params.diffusionFamily.channelStageWeights()
+        let rho = cachedBounceDecay
+        let bounceSum = 1 + rho + rho * rho
+        let longEdgeScale = Float(1920.0) / Float(max(width, height))
+
+        var frameUniforms = SpkFrameUniformsSwift(
+            frame_seed: 1,
+            has_record_out: 0,
+            halation_amount: params.halationAmount,
+            grain_amount: params.grainAmount,
+            split_ratio: params.splitCompareRatio,
+            diffusion_ps: diffusion,
+            grain_area_scale: longEdgeScale * longEdgeScale,
+            diff_core_weight: weights.coreWeight,
+            cmy_min: (cachedCmyBounds[0], cachedCmyBounds[1], cachedCmyBounds[2]),
+            cmy_max: (cachedCmyBounds[3], cachedCmyBounds[4], cachedCmyBounds[5]),
+            diff_w_med: weights.med,
+            diff_w_wide: weights.wide,
+            bounce_w1: 1 / bounceSum,
+            bounce_w23: (rho + rho * rho) / bounceSum
+        )
+        var engineUniforms = EngineUniforms(
+            sourceMode: 3,
+            outputGamut: 1,
+            preserveExtendedHDR: 0
+        )
+        let threadgroup = MTLSize(width: 16, height: 16, depth: 1)
+
+        if params.halationAmount > 0.001 || diffusion > 0.001 {
+            if let encQ = cmdBuf.makeComputeCommandEncoder() {
+                encQ.setComputePipelineState(stillQuarterExposurePipeline)
+                encQ.setTexture(linTex, index: 0)
+                encQ.setTexture(linTex, index: 1)
+                encQ.setTexture(tcLutTex, index: 2)
+                encQ.setTexture(quarter, index: 3)
+                encQ.setBytes(&pass1Params, length: pass1Params.count * 4, index: 0)
+                encQ.dispatchThreadgroups(
+                    MTLSize(width: (quarter.width + 15) / 16, height: (quarter.height + 15) / 16, depth: 1),
+                    threadsPerThreadgroup: threadgroup
+                )
+                encQ.endEncoding()
+            }
+
+            let pixelUm = Float(36000.0) / Float(max(quarter.width, quarter.height))
+            let spec = params.diffusionFamily.shapeSpec
+            let haloUm = diffusion > 0.001 ? max(cachedHalationSigmaUm, spec.haloUm * 0.6) : cachedHalationSigmaUm
+            let mediumSigma = max((haloUm / pixelUm) * sqrt(max(params.halationAmount, 0.5)), 2.2)
+            let bloomUm = diffusion > 0.001 ? max(haloUm * 2.2, spec.bloomUm * 0.45) : haloUm * 1.8
+            let wideSigma = max(bloomUm / pixelUm, mediumSigma + 2.5)
+            let nextSigma = max(sqrt(max(wideSigma * wideSigma - mediumSigma * mediumSigma, 2.25)), 2.0)
+            let mediumBlur = blurKernel(cached: &cachedMedBlur, cachedSigma: &cachedMedSigmaPx, targetSigma: mediumSigma)
+            let wideBlur = blurKernel(cached: &cachedWideBlur, cachedSigma: &cachedWideSigmaPx, targetSigma: nextSigma)
+            mediumBlur.encode(commandBuffer: cmdBuf, sourceTexture: quarter, destinationTexture: halo)
+            wideBlur.encode(commandBuffer: cmdBuf, sourceTexture: halo, destinationTexture: bloom)
+        }
+
+        if let encMain = cmdBuf.makeComputeCommandEncoder() {
+            encMain.setComputePipelineState(stillDevelopPrintPipeline)
+            encMain.setTexture(linTex, index: 0)
+            encMain.setTexture(dispTex, index: 1)
+            encMain.setTexture(tcLutTex, index: 2)
+            encMain.setTexture(halo, index: 3)
+            encMain.setTexture(bloom, index: 4)
+            encMain.setTexture(printLutTex, index: 5)
+            encMain.setTexture(outTex, index: 6)
+            encMain.setTexture(outTex, index: 7)
+            encMain.setBytes(&pass1Params, length: pass1Params.count * 4, index: 0)
+            encMain.setBuffer(pass2UniformsBuffer, offset: 0, index: 1)
+            encMain.setBytes(&frameUniforms, length: MemoryLayout<SpkFrameUniformsSwift>.stride, index: 2)
+            encMain.setBytes(&engineUniforms, length: MemoryLayout<EngineUniforms>.stride, index: 3)
+            encMain.dispatchThreadgroups(
+                MTLSize(width: (width + 15) / 16, height: (height + 15) / 16, depth: 1),
+                threadsPerThreadgroup: threadgroup
+            )
+            encMain.endEncoding()
+        }
+
+        cmdBuf.addCompletedHandler { buffer in
+            completion(buffer.status == .completed ? outTex : nil)
+        }
+        cmdBuf.commit()
+    }
+
 
     func renderFrame(
         sampleBuffer: CVPixelBuffer,

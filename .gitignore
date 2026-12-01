@@ -25,5 +25,8 @@ SpektraLab/
 spektrafilm/
 .asc/
 .local-asc/
+.worktrees/
+marketing/
 memory/
 设计文档/
+SpektraVideo.storekit

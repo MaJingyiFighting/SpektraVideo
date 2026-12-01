@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Autorisez l’accès à la caméra pour capturer des photos et vidéos avec rendu argentique.";
+"NSMicrophoneUsageDescription" = "Autorisez l’accès au micro pour enregistrer le son de vos vidéos.";
+"NSPhotoLibraryAddUsageDescription" = "Autorisez l’accès à Photos pour enregistrer vos photos et vidéos.";

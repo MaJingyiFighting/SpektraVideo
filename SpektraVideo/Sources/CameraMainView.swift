@@ -204,13 +204,15 @@ private struct MagneticStopWheel: View {
     var body: some View {
         let safeIdx = min(max(selectedIndex, 0), max(items.count - 1, 0))
         let currentVal = items.isEmpty ? "" : items[safeIdx]
-        let readout = isAuto ? "\(title) · 自动 (\(currentVal))" : "\(title) · \(currentVal)"
+        let readout = isAuto ? String(format: NSLocalizedString("%@ · Auto (%@)", comment: ""), title, currentVal) : "\(title) · \(currentVal)"
 
         VStack(spacing: 4) {
             Text(readout)
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
                 .foregroundColor(.white)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .allowsTightening(true)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
                 .background(Color(white: 0.18).opacity(0.95), in: Capsule())
@@ -253,7 +255,10 @@ private struct MagneticStopWheel: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(isAuto ? accent : .white.opacity(0.88))
                         .lineLimit(1)
-                        .frame(width: 58, height: 46)
+                        .minimumScaleFactor(0.75)
+                        .allowsTightening(true)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 58, maxWidth: 74, minHeight: 46, maxHeight: 46)
                         .background(isAuto ? accent.opacity(0.18) : Color.clear)
                 }
             }
@@ -740,6 +745,9 @@ private struct GridAndLevelOverlay: View {
     let isVisible: Bool
     let isPhotoMode: Bool
     let isLandscape: Bool
+    let customAspect: CGFloat?
+    let explicitPhotoRect: CGRect?
+    let showHorizonLevel: Bool
     let levelModel: HorizonLevelModel
     let accent: Color
 
@@ -747,33 +755,48 @@ private struct GridAndLevelOverlay: View {
         GeometryReader { geo in
             let containerW = geo.size.width
             let containerH = geo.size.height
-            let targetAspect: CGFloat = isPhotoMode
-                ? (isLandscape ? (4.0 / 3.0) : (3.0 / 4.0))
-                : (isLandscape ? (16.0 / 9.0) : (9.0 / 16.0))
+            let targetAspect: CGFloat = {
+                if let customAspect, customAspect > 0.05 {
+                    return customAspect
+                }
+                return isPhotoMode
+                    ? (isLandscape ? (4.0 / 3.0) : (3.0 / 4.0))
+                    : (isLandscape ? (16.0 / 9.0) : (9.0 / 16.0))
+            }()
 
-            let frameSize: CGSize = {
+            let resolvedRect: CGRect = {
+                if let explicitPhotoRect, explicitPhotoRect.width > 1, explicitPhotoRect.height > 1 {
+                    return explicitPhotoRect
+                }
                 guard containerW > 0, containerH > 0 else { return .zero }
                 let containerAspect = containerW / containerH
+                let size: CGSize
                 if containerAspect > targetAspect {
                     let h = containerH
-                    return CGSize(width: h * targetAspect, height: h)
+                    size = CGSize(width: h * targetAspect, height: h)
                 } else {
                     let w = containerW
-                    return CGSize(width: w, height: w / targetAspect)
+                    size = CGSize(width: w, height: w / targetAspect)
                 }
+                return CGRect(
+                    x: (containerW - size.width) * 0.5,
+                    y: (containerH - size.height) * 0.5,
+                    width: size.width,
+                    height: size.height
+                )
             }()
 
             ZStack {
-                if isPhotoMode {
+                if isPhotoMode && explicitPhotoRect == nil {
                     RoundedRectangle(cornerRadius: 2)
                         .stroke(Color.white.opacity(0.18), lineWidth: 0.7)
-                        .frame(width: frameSize.width, height: frameSize.height)
+                        .frame(width: resolvedRect.width, height: resolvedRect.height)
                 }
 
                 if isVisible {
                     ZStack {
                         Path { path in
-                            let w = frameSize.width, h = frameSize.height
+                            let w = resolvedRect.width, h = resolvedRect.height
                             for i in 1...2 {
                                 let x = w * CGFloat(i) / 3.0
                                 path.move(to: CGPoint(x: x, y: 0))
@@ -784,13 +807,15 @@ private struct GridAndLevelOverlay: View {
                             }
                         }
                         .stroke(Color.white.opacity(0.24), lineWidth: 0.7)
-                        .frame(width: frameSize.width, height: frameSize.height)
+                        .frame(width: resolvedRect.width, height: resolvedRect.height)
 
-                        HorizonLevelCapsuleView(levelModel: levelModel, accent: accent)
+                        if showHorizonLevel {
+                            HorizonLevelCapsuleView(levelModel: levelModel, accent: accent)
+                        }
                     }
                 }
             }
-            .position(x: containerW * 0.5, y: containerH * 0.5)
+            .position(x: resolvedRect.midX, y: resolvedRect.midY)
         }
         .allowsHitTesting(false)
     }
@@ -804,51 +829,60 @@ private struct TopCameraHUDStrip: View {
     let accent: Color
 
     var body: some View {
+        let imported = controller.currentImportedItem
         HStack(spacing: 5) {
             hudCell(
-                title: "镜头",
-                value: controller.currentFocalMMText,
+                title: String(localized: "Lens"),
+                value: controller.isImportMode ? (imported?.exifFocalText ?? "—") : controller.currentFocalMMText,
                 badge: nil,
-                isActive: controller.activeDrawer == .lensZoom
+                isActive: !controller.isImportMode && controller.activeDrawer == .lensZoom,
+                isReadOnly: controller.isImportMode
             ) {
                 toggleDrawer(.lensZoom)
             }
 
             hudCell(
-                title: "曝光",
+                title: String(localized: "Exposure"),
                 value: String(format: "%+.1f", controller.evBias),
                 badge: abs(controller.evBias) > 0.05 ? "M" : nil,
-                isActive: controller.activeDrawer == .evBias
+                isActive: controller.activeDrawer == .evBias,
+                isReadOnly: false
             ) {
                 toggleDrawer(.evBias)
             }
 
             let activeShutter = controller.shutterDenom > 0 ? controller.shutterDenom : telemetry.liveShutterDenom
             hudCell(
-                title: "快门",
-                value: "1/\(activeShutter)",
-                badge: controller.isExposureLocked ? "L" : (controller.shutterDenom == 0 ? "A" : nil),
-                isActive: controller.activeDrawer == .shutter
+                title: String(localized: "Shutter"),
+                value: controller.isImportMode ? (imported?.exifShutterText ?? "—") : "1/\(activeShutter)",
+                badge: controller.isImportMode ? nil : (controller.isExposureLocked ? "L" : (controller.shutterDenom == 0 ? "A" : nil)),
+                isActive: !controller.isImportMode && controller.activeDrawer == .shutter,
+                isReadOnly: controller.isImportMode
             ) {
                 toggleDrawer(.shutter)
             }
 
             let activeISO = controller.isoValue > 0 ? controller.isoValue : telemetry.liveISO
             hudCell(
-                title: "感光",
-                value: "\(activeISO)",
-                badge: controller.isExposureLocked ? "L" : (controller.isoValue == 0 ? "A" : nil),
-                isActive: controller.activeDrawer == .iso
+                title: String(localized: "ISO"),
+                value: controller.isImportMode ? (imported?.exifISOText ?? "—") : "\(activeISO)",
+                badge: controller.isImportMode ? nil : (controller.isExposureLocked ? "L" : (controller.isoValue == 0 ? "A" : nil)),
+                isActive: !controller.isImportMode && controller.activeDrawer == .iso,
+                isReadOnly: controller.isImportMode
             ) {
                 toggleDrawer(.iso)
             }
 
             let activeK = controller.wbKelvin > 0 ? Int(controller.wbKelvin) : telemetry.liveKelvin
+            let wbBadge: String? = controller.isImportMode
+                ? (controller.wbKelvin == 0 ? "A" : "M")
+                : (controller.isWBLocked ? "L" : (controller.wbKelvin == 0 ? "A" : nil))
             hudCell(
-                title: "色温",
+                title: String(localized: "WB"),
                 value: "\(activeK)K",
-                badge: controller.isWBLocked ? "L" : (controller.wbKelvin == 0 ? "A" : nil),
-                isActive: controller.activeDrawer == .whiteBalance
+                badge: wbBadge,
+                isActive: controller.activeDrawer == .whiteBalance,
+                isReadOnly: false
             ) {
                 toggleDrawer(.whiteBalance)
             }
@@ -867,6 +901,7 @@ private struct TopCameraHUDStrip: View {
         value: String,
         badge: String?,
         isActive: Bool,
+        isReadOnly: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -874,8 +909,10 @@ private struct TopCameraHUDStrip: View {
                 HStack(spacing: 3) {
                     Text(title)
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundColor(isActive ? .black.opacity(0.8) : .white.opacity(0.7))
+                        .foregroundColor(isActive ? .black.opacity(0.8) : .white.opacity(isReadOnly ? 0.42 : 0.7))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .allowsTightening(true)
                     Spacer(minLength: 0)
                     if let badge {
                         Text(badge)
@@ -888,19 +925,20 @@ private struct TopCameraHUDStrip: View {
                 }
                 Text(value)
                     .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(isActive ? .black : .white)
+                    .foregroundColor(isActive ? .black : .white.opacity(isReadOnly ? 0.52 : 1.0))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 6)
             .padding(.vertical, 4.5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isActive ? accent : Color.black.opacity(0.56), in: RoundedRectangle(cornerRadius: 8))
+            .background(isActive ? accent : Color.black.opacity(isReadOnly ? 0.38 : 0.56), in: RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.white.opacity(isActive ? 0.0 : 0.12), lineWidth: 0.6)
+                    .stroke(Color.white.opacity(isActive ? 0.0 : (isReadOnly ? 0.06 : 0.12)), lineWidth: 0.6)
             )
         }
+        .disabled(isReadOnly)
     }
 }
 
@@ -971,6 +1009,7 @@ private enum MenuGutterIcons {
 struct CameraMainView: View {
     @StateObject private var controller = LogCameraController()
     @ObservedObject private var purchaseManager = ProPurchaseManager.shared
+    @State private var showAboutModal = false
 
     private let accent = Color(red: 0.95, green: 0.74, blue: 0.24)
 
@@ -996,11 +1035,61 @@ struct CameraMainView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let containerW = isLandscape ? geo.size.height : geo.size.width
+            let containerH = isLandscape ? geo.size.width : geo.size.height
+            let isPhotoStage = controller.isImportMode || controller.captureMode == .photo
+            let rebateStyle = controller.activePhotoRebateStyle
+            let photoAspect: CGFloat = {
+                if let customAspect = controller.currentImportedAspectRatio, customAspect > 0.05 {
+                    return customAspect
+                }
+                return isPhotoStage
+                    ? (isLandscape ? (4.0 / 3.0) : (3.0 / 4.0))
+                    : (isLandscape ? (16.0 / 9.0) : (9.0 / 16.0))
+            }()
+            let stageLayout = FilmRebateStageLayout.compute(
+                containerSize: CGSize(width: containerW, height: containerH),
+                photoAspect: photoAspect,
+                style: rebateStyle,
+                orientation: controller.filmRebateOrientation,
+                topSafeInset: isLandscape ? 0 : 132,
+                bottomSafeInset: isLandscape ? 0 : 132,
+                leadingSafeInset: isLandscape ? 0 : 8,
+                trailingSafeInset: isLandscape ? 0 : 8
+            )
+            let windowPhotoRect: CGRect? = {
+                guard rebateStyle != .none else { return nil }
+                let dx = stageLayout.photoRect.midX - containerW * 0.5
+                let dy = stageLayout.photoRect.midY - containerH * 0.5
+                let winMidX: CGFloat
+                let winMidY: CGFloat
+                let winW: CGFloat
+                let winH: CGFloat
+                if uiRotationDegrees == 90.0 {
+                    winMidX = geo.size.width * 0.5 - dy
+                    winMidY = geo.size.height * 0.5 + dx
+                    winW = stageLayout.photoRect.height
+                    winH = stageLayout.photoRect.width
+                } else if uiRotationDegrees == -90.0 {
+                    winMidX = geo.size.width * 0.5 + dy
+                    winMidY = geo.size.height * 0.5 - dx
+                    winW = stageLayout.photoRect.height
+                    winH = stageLayout.photoRect.width
+                } else {
+                    winMidX = geo.size.width * 0.5 + dx
+                    winMidY = geo.size.height * 0.5 + dy
+                    winW = stageLayout.photoRect.width
+                    winH = stageLayout.photoRect.height
+                }
+                return CGRect(x: winMidX - winW * 0.5, y: winMidY - winH * 0.5, width: winW, height: winH)
+            }()
+
             ZStack {
                 Color.black.ignoresSafeArea()
 
                 if let coordinator = controller.canvasCoordinator {
-                    MetalPreviewView(coordinator: coordinator)
+                    MetalPreviewView(coordinator: coordinator, customPhotoRect: windowPhotoRect)
+                        .frame(width: geo.size.width, height: geo.size.height)
                         .ignoresSafeArea()
                 }
 
@@ -1020,12 +1109,29 @@ struct CameraMainView: View {
                         .allowsHitTesting(false)
                 }
 
-                // 随横竖屏自动旋转的构图网格、水平仪与操控界面
+                // 随横竖屏自动旋转的胶片片基边框、构图网格、水平仪与操控界面
                 ZStack {
+                    if rebateStyle != .none {
+                        FilmRebateStageOverlay(
+                            layout: stageLayout,
+                            style: rebateStyle,
+                            filmName: controller.resolvedRebateImprint(for: currentFilm),
+                            frameNumber: controller.previewRebateFrameNumber,
+                            isMonochrome: currentFilm.category == .blackAndWhite,
+                            onTapImprintBand: {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                controller.showRebateImprintSheet = true
+                            }
+                        )
+                    }
+
                     GridAndLevelOverlay(
                         isVisible: controller.showGridAndLevel,
-                        isPhotoMode: controller.captureMode == .photo,
+                        isPhotoMode: isPhotoStage,
                         isLandscape: isLandscape,
+                        customAspect: controller.currentImportedAspectRatio,
+                        explicitPhotoRect: rebateStyle == .none ? nil : stageLayout.photoRect,
+                        showHorizonLevel: !controller.isImportMode,
                         levelModel: controller.levelModel,
                         accent: accent
                     )
@@ -1037,15 +1143,15 @@ struct CameraMainView: View {
                     }
                 }
                 .frame(
-                    width: isLandscape ? geo.size.height : geo.size.width,
-                    height: isLandscape ? geo.size.width : geo.size.height
+                    width: containerW,
+                    height: containerH
                 )
                 .rotationEffect(.degrees(uiRotationDegrees))
                 .position(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
                 .animation(.easeInOut(duration: 0.2), value: controller.captureAngle)
 
                 #if APP_STORE
-                if controller.showProPaywall {
+                if controller.showProPaywall && !purchaseManager.isProUnlocked {
                     ProPaywallModalView(
                         purchaseManager: purchaseManager,
                         accent: accent,
@@ -1053,12 +1159,27 @@ struct CameraMainView: View {
                     )
                 }
                 #endif
+
+                if showAboutModal {
+                    AboutSpektraVideoModalView(
+                        accent: accent,
+                        onClose: { showAboutModal = false }
+                    )
+                }
             }
             .ignoresSafeArea()
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
+        .sheet(isPresented: $controller.showRebateImprintSheet) {
+            FilmRebateImprintSheet(
+                customImprintText: $controller.customRebateImprint,
+                frameNumber: $controller.rebateFrameNumber,
+                defaultFilmImprint: FilmRebateCatalog.defaultEdgeImprint(for: currentFilm),
+                accent: accent
+            )
+        }
         .onAppear { controller.start() }
     }
 
@@ -1071,21 +1192,30 @@ struct CameraMainView: View {
 
             Spacer()
 
-            if let toast = controller.statusToast {
+            if controller.isLoadingImport {
+                toastBadge(String(localized: "Loading photo…"))
+            } else if let toast = controller.statusToast {
                 toastBadge(toast)
             }
             if let drawer = controller.activeDrawer, drawer != .lensZoom {
                 activeDrawerView(drawer)
             }
 
-            if controller.captureMode == .video {
-                RecordingTimecodeBadge(telemetry: controller.telemetry, isRecording: controller.isRecording)
-                    .padding(.bottom, 4)
-            }
+            if controller.isImportMode {
+                if controller.importedItems.count > 1 && controller.activeDrawer == nil {
+                    importedFilmstripBar
+                        .padding(.bottom, 2)
+                }
+            } else {
+                if controller.captureMode == .video {
+                    RecordingTimecodeBadge(telemetry: controller.telemetry, isRecording: controller.isRecording)
+                        .padding(.bottom, 4)
+                }
 
-            if controller.activeDrawer == nil || controller.activeDrawer == .lensZoom {
-                NativeCameraZoomControl(controller: controller, accent: accent)
-                    .padding(.bottom, 4)
+                if controller.activeDrawer == nil || controller.activeDrawer == .lensZoom {
+                    cameraZoomAndImportRow
+                        .padding(.bottom, 4)
+                }
             }
 
             bottomCompactBar
@@ -1100,26 +1230,35 @@ struct CameraMainView: View {
 
     private var landscapeLayout: some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .center, spacing: 6) {
                 topFormatAndUtilityRow
                 TopCameraHUDStrip(controller: controller, telemetry: controller.telemetry, accent: accent)
 
                 Spacer()
 
-                if let toast = controller.statusToast {
+                if controller.isLoadingImport {
+                    toastBadge(String(localized: "Loading photo…"))
+                } else if let toast = controller.statusToast {
                     toastBadge(toast)
                 }
                 if let drawer = controller.activeDrawer, drawer != .lensZoom {
                     activeDrawerView(drawer)
-                        .frame(maxWidth: 460)
+                        .frame(maxWidth: 520)
+                } else if controller.isImportMode {
+                    if controller.importedItems.count > 1 {
+                        importedFilmstripBar
+                            .frame(maxWidth: 480)
+                    }
                 } else {
                     NativeCameraZoomControl(controller: controller, accent: accent)
                         .frame(maxWidth: 420)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             rightLandscapeRail
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.leading, controller.captureAngle == 0 ? 62 : 14)
         .padding(.trailing, controller.captureAngle == 180 ? 62 : 14)
         .padding(.vertical, 8)
@@ -1129,7 +1268,11 @@ struct CameraMainView: View {
 
     private var topFormatAndUtilityRow: some View {
         HStack(spacing: 6) {
-            leftCaptureSpecMenu
+            if controller.isImportMode {
+                leftImportedSourceMenu
+            } else {
+                leftCaptureSpecMenu
+            }
 
             Spacer(minLength: 4)
 
@@ -1186,7 +1329,7 @@ struct CameraMainView: View {
     private var leftCaptureSpecMenu: some View {
         Menu {
             if controller.captureMode == .photo {
-                Section("照片分辨率 (4:3)") {
+                Section(String(localized: "Photo Resolution (4:3)")) {
                     ForEach(controller.availablePhotoDimensions) { dim in
                         nativeMenuButton(
                             title: dim.menuTitle,
@@ -1197,9 +1340,9 @@ struct CameraMainView: View {
                     }
                 }
 
-                Section("保存规格") {
+                Section(String(localized: "Save Options")) {
                     nativeMenuButton(
-                        title: "保存成片",
+                        title: String(localized: "Save Processed Only"),
                         isSelected: controller.currentPhotoSaveSpec == .renderedOnly
                     ) {
                         controller.selectPhotoSaveSpec(.renderedOnly)
@@ -1211,7 +1354,7 @@ struct CameraMainView: View {
                         controller.selectPhotoSaveSpec(.appleProRaw)
                     }
                     nativeMenuButton(
-                        title: "同时保存",
+                        title: String(localized: "Save RAW & Processed"),
                         isSelected: controller.currentPhotoSaveSpec == .saveBoth,
                         isLockedPro: !purchaseManager.isProUnlocked
                     ) {
@@ -1219,7 +1362,7 @@ struct CameraMainView: View {
                     }
                 }
             } else {
-                Section("视频分辨率 (16:9)") {
+                Section(String(localized: "Video Resolution (16:9)")) {
                     nativeMenuButton(
                         title: "1080p HD (1920×1080)",
                         isSelected: !controller.is4K
@@ -1234,7 +1377,7 @@ struct CameraMainView: View {
                     }
                 }
 
-                Section("拍摄帧率") {
+                Section(String(localized: "Frame Rate")) {
                     ForEach([24, 30, 60], id: \.self) { rate in
                         nativeMenuButton(
                             title: "\(rate) fps",
@@ -1247,16 +1390,16 @@ struct CameraMainView: View {
 
                 Section {
                     nativeMenuButton(
-                        title: "锁定恒定帧率 (CFR)",
+                        title: String(localized: "Lock Constant Frame Rate (CFR)"),
                         isSelected: controller.lockFrameRate
                     ) {
                         controller.lockFrameRate.toggle()
                     }
                 }
 
-                Section("保存规格") {
+                Section(String(localized: "Save Options")) {
                     nativeMenuButton(
-                        title: "保存成片",
+                        title: String(localized: "Save Processed Only"),
                         isSelected: controller.currentVideoSaveSpec == .renderedOnly
                     ) {
                         controller.selectVideoSaveSpec(.renderedOnly)
@@ -1268,7 +1411,7 @@ struct CameraMainView: View {
                         controller.selectVideoSaveSpec(.appleLog10Bit)
                     }
                     nativeMenuButton(
-                        title: "同时保存",
+                        title: String(localized: "Save Log & Processed"),
                         isSelected: controller.currentVideoSaveSpec == .saveBoth,
                         isLockedPro: !purchaseManager.isProUnlocked
                     ) {
@@ -1276,9 +1419,23 @@ struct CameraMainView: View {
                     }
                 }
             }
+
+            if !controller.isRecording {
+                Section(String(localized: "Import & Develop")) {
+                    importActionsMenuItems
+                }
+
+                Section {
+                    Button {
+                        showAboutModal = true
+                    } label: {
+                        Label(String(localized: "About SpektraVideo"), systemImage: "info.circle")
+                    }
+                }
+            }
         } label: {
             HStack(spacing: 5) {
-                if controller.captureMode == .photo {
+                if controller.isImportMode || controller.captureMode == .photo {
                     Text(controller.selectedPhotoDimension.shortLabel)
                         .font(.system(size: 10, weight: .heavy, design: .monospaced))
                         .foregroundColor(.black)
@@ -1291,6 +1448,8 @@ struct CameraMainView: View {
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundColor(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .allowsTightening(true)
                 } else {
                     Text(controller.is4K ? "4K" : "1080p")
                         .font(.system(size: 10, weight: .heavy, design: .monospaced))
@@ -1304,6 +1463,8 @@ struct CameraMainView: View {
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundColor(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .allowsTightening(true)
                 }
 
                 Image(systemName: "chevron.down")
@@ -1324,21 +1485,31 @@ struct CameraMainView: View {
     // 中间按钮（原生液态玻璃 Menu）：平台选择放第一行（纯平台名无参数），输出画面尺寸与编码色域
     private var centerFormatSpecMenu: some View {
         Menu {
-            Section("按平台最佳规格拍摄") {
-                ForEach(SocialExportPreset.allCases) { preset in
-                    let isLocked = preset.requiresProPurchase && !purchaseManager.isProUnlocked
-                    nativeMenuButton(
-                        title: preset.menuTitle,
-                        isSelected: controller.selectedExportPreset == preset,
-                        isLockedPro: isLocked
-                    ) {
-                        controller.applyExportPreset(preset)
+            Section {
+                Menu {
+                    Section(String(localized: "Highest quality per platform to avoid recompression")) {
+                        ForEach(SocialExportPreset.allCases) { preset in
+                            let isLocked = preset.requiresProPurchase && !purchaseManager.isProUnlocked
+                            nativeMenuButton(
+                                title: preset.menuTitle,
+                                isSelected: controller.selectedExportPreset == preset,
+                                isLockedPro: isLocked
+                            ) {
+                                controller.applyExportPreset(preset)
+                            }
+                        }
+                    }
+                } label: {
+                    Label {
+                        Text(String(localized: "Preset Specs"))
+                    } icon: {
+                        Image(uiImage: purchaseManager.isProUnlocked ? MenuGutterIcons.blank : MenuGutterIcons.lock)
                     }
                 }
             }
 
-            if controller.captureMode == .photo {
-                Section("输出画面尺寸") {
+            if controller.isImportMode || controller.captureMode == .photo {
+                Section(String(localized: "Output Dimensions")) {
                     ForEach(ExportDimensionLimit.allCases) { dim in
                         nativeMenuButton(
                             title: dim.label,
@@ -1349,10 +1520,10 @@ struct CameraMainView: View {
                     }
                 }
 
-                Section("编码与色域") {
+                Section(String(localized: "Format & Color Gamut")) {
                     ForEach(ExportFileFormat.allCases) { fmt in
                         nativeMenuButton(
-                            title: "格式：\(fmt.label)",
+                            title: String(format: NSLocalizedString("Format: %@", comment: ""), fmt.label),
                             isSelected: controller.exportFileFormat == fmt
                         ) {
                             controller.updateExportSpec(format: fmt)
@@ -1360,21 +1531,21 @@ struct CameraMainView: View {
                     }
                     ForEach(ExportColorGamut.allCases) { gamut in
                         nativeMenuButton(
-                            title: "色域：\(gamut.menuTitle)",
+                            title: String(format: NSLocalizedString("Color Gamut: %@", comment: ""), gamut.menuTitle),
                             isSelected: controller.exportColorGamut == gamut
                         ) {
                             controller.updateExportSpec(gamut: gamut)
                         }
                     }
                     nativeMenuButton(
-                        title: "HDR 高光增益图",
+                        title: String(localized: "HDR Gain Map"),
                         isSelected: controller.exportHDREnabled
                     ) {
                         controller.updateExportSpec(hdrEnabled: !controller.exportHDREnabled)
                     }
                 }
             } else {
-                Section("视频编码") {
+                Section(String(localized: "Video Codec")) {
                     ForEach(VideoCodecPreset.allCases, id: \.rawValue) { preset in
                         nativeMenuButton(
                             title: preset.menuTitle,
@@ -1387,20 +1558,24 @@ struct CameraMainView: View {
             }
         } label: {
             HStack(spacing: 5) {
-                if controller.captureMode == .photo {
-                    let platformTitle = controller.selectedExportPreset?.name ?? "自定义"
+                if controller.isImportMode || controller.captureMode == .photo {
+                    let platformTitle = controller.selectedExportPreset?.name ?? String(localized: "Custom")
                     let fmtTag = controller.exportFileFormat.label
                     let gamutTag = controller.exportColorGamut.shortLabel
                     Text("\(platformTitle) · \(fmtTag) \(gamutTag)")
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundColor(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .allowsTightening(true)
                 } else {
-                    let platformTitle = controller.selectedExportPreset?.name ?? "无损原画"
+                    let platformTitle = controller.selectedExportPreset?.name ?? String(localized: "Original Quality")
                     Text("\(platformTitle) · \(controller.codecPreset.shortBadge)")
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .foregroundColor(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                        .allowsTightening(true)
                 }
 
                 Image(systemName: "chevron.down")
@@ -1414,97 +1589,491 @@ struct CameraMainView: View {
                 RoundedRectangle(cornerRadius: 7)
                     .stroke(Color.white.opacity(0.18), lineWidth: 0.7)
             )
+            .layoutPriority(1)
+        }
+    }
+
+    // MARK: - 相册 / 文件 / 文件夹导入菜单与多图切换条
+
+    @ViewBuilder
+    private var importActionsMenuItems: some View {
+        let busy = controller.isLoadingImport || controller.isDevelopingImport
+        Button {
+            controller.presentPhotosImportPicker()
+        } label: {
+            Label(String(localized: "Choose from Photos"), systemImage: "photo.on.rectangle")
+        }
+        .disabled(busy)
+
+        Button {
+            controller.presentFilesImportPicker()
+        } label: {
+            Label(String(localized: "Choose from Files"), systemImage: "doc.badge.plus")
+        }
+        .disabled(busy)
+
+        Button {
+            controller.presentFolderImportPicker()
+        } label: {
+            Label(String(localized: "Import Folder"), systemImage: "folder")
+        }
+        .disabled(busy)
+
+        Button {
+            CompanionAppLauncher.shared.openNegativeStudio(campaign: "spektravideo_inapp_import")
+        } label: {
+            Label(String(localized: "Invert Real Negatives in NegativeStudio"), systemImage: "film.stack")
+        }
+    }
+
+    private var leftImportedSourceMenu: some View {
+        let item = controller.currentImportedItem
+        let isRaw = item?.isRaw ?? false
+        let badgeText = item?.formatBadge ?? "IMG"
+        let pillDetail: String = {
+            if controller.importedItems.count > 1 {
+                return "\(controller.selectedImportedIndex + 1)/\(controller.importedItems.count)"
+            }
+            return item?.dimensionText ?? ""
+        }()
+        let sectionHeader: String = {
+            guard let item else { return String(localized: "Import & Develop") }
+            if item.displayName.isEmpty {
+                return item.dimensionText
+            }
+            return "\(item.displayName) · \(item.dimensionText)"
+        }()
+
+        return Menu {
+            Section(sectionHeader) {
+                importActionsMenuItems
+            }
+            Section {
+                Button {
+                    controller.exitImportMode()
+                } label: {
+                    Label(String(localized: "Back to Camera"), systemImage: "camera.fill")
+                }
+                .disabled(controller.isDevelopingImport)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(badgeText)
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundColor(.black)
+                    .lineLimit(1)
+                    .padding(.horizontal, 4.5)
+                    .padding(.vertical, 2)
+                    .background(isRaw ? accent : Color.white, in: RoundedRectangle(cornerRadius: 3.5))
+
+                if !pillDetail.isEmpty {
+                    Text(pillDetail)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                }
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundColor(.white.opacity(0.65))
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4.5)
+            .background(Color.black.opacity(0.66), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7)
+                    .stroke(Color.white.opacity(0.18), lineWidth: 0.7)
+            )
             .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private var cameraZoomAndImportRow: some View {
+        ZStack {
+            NativeCameraZoomControl(controller: controller, accent: accent)
+
+            if controller.activeDrawer == nil && !controller.isRecording {
+                HStack {
+                    Menu {
+                        importActionsMenuItems
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "photo.badge.plus")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(accent)
+                            Text(String(localized: "Import"))
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .allowsTightening(true)
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Color.black.opacity(0.58), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.white.opacity(0.16), lineWidth: 0.7)
+                        )
+                    }
+                    .disabled(controller.isLoadingImport || controller.isDevelopingImport)
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    private var importedFilmstripBar: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(controller.importedItems.enumerated()), id: \.element.id) { idx, item in
+                        let selected = idx == controller.selectedImportedIndex
+                        Button {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            controller.selectImportedPhoto(at: idx)
+                        } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                if let thumb = item.thumbnail {
+                                    Image(uiImage: thumb)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 44, height: 44)
+                                        .clipped()
+                                } else {
+                                    Color(white: 0.16)
+                                        .frame(width: 44, height: 44)
+                                        .overlay(
+                                            Image(systemName: "photo")
+                                                .font(.system(size: 14, weight: .medium))
+                                                .foregroundColor(.white.opacity(0.5))
+                                        )
+                                }
+
+                                if item.isRaw {
+                                    Text("RAW")
+                                        .font(.system(size: 6.5, weight: .heavy, design: .monospaced))
+                                        .foregroundColor(.black)
+                                        .padding(.horizontal, 2.5)
+                                        .padding(.vertical, 1)
+                                        .background(accent, in: RoundedRectangle(cornerRadius: 2.5))
+                                        .padding(2.5)
+                                }
+                            }
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(selected ? accent : Color.white.opacity(0.18), lineWidth: selected ? 2.0 : 0.7)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .id(item.id)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+            }
+            .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 0.7)
+            )
+            .onChange(of: controller.selectedImportedIndex) { _, newIdx in
+                if newIdx >= 0, newIdx < controller.importedItems.count {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(controller.importedItems[newIdx].id, anchor: .center)
+                    }
+                }
+            }
         }
     }
 
     // MARK: - 底部竖屏控制坞与右侧横屏控制栏
 
-    private var bottomCompactBar: some View {
-        ZStack {
-            HStack(spacing: 8) {
-                // 左侧：胶卷与相纸组合入口
-                Button(action: {
-                    toggleDrawer(.filmLook)
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "film")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(controller.activeDrawer == .filmLook ? .black : accent)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(currentFilm.shortName)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(controller.activeDrawer == .filmLook ? .black : .white)
-                                .lineLimit(1)
-                            Text(currentFilm.category == .blackAndWhite ? "反差 \(SpectralCatalog.bwGrades[controller.params.bwGradeIndex])" : currentPaper.shortName)
-                                .font(.system(size: 8.5, weight: .medium))
-                                .foregroundColor(controller.activeDrawer == .filmLook ? .black.opacity(0.75) : .white.opacity(0.65))
-                                .lineLimit(1)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(width: 116, height: 42, alignment: .leading)
-                    .background(controller.activeDrawer == .filmLook ? accent : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                }
-
-                Spacer(minLength: 74)
-
-                // 右侧：照片/视频切换 + 曝光/色温锁定
-                HStack(spacing: 6) {
-                    captureModeSwitchPill
-
-                    let anyLocked = controller.isExposureLocked || controller.isWBLocked
-                    Button(action: {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                        let next = !anyLocked
-                        controller.isExposureLocked = next
-                        controller.isWBLocked = next
-                    }) {
-                        Image(systemName: anyLocked ? "lock.fill" : "lock.open")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(anyLocked ? .black : .white)
-                            .frame(width: 34, height: 34)
-                            .background(anyLocked ? accent : Color.white.opacity(0.1), in: Circle())
-                    }
+    private var filmSelectorDockButton: some View {
+        Button(action: {
+            toggleDrawer(.filmLook)
+        }) {
+            HStack(spacing: 6) {
+                Image(systemName: "film")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(controller.activeDrawer == .filmLook ? .black : accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(currentFilm.shortName)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(controller.activeDrawer == .filmLook ? .black : .white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .allowsTightening(true)
+                    let mediumLabel = currentFilm.category == .blackAndWhite
+                        ? String(format: NSLocalizedString("Grade %@", comment: ""), String(describing: SpectralCatalog.bwGrades[controller.params.bwGradeIndex]))
+                        : currentPaper.shortName
+                    let activeRebate = controller.activePhotoRebateStyle
+                    let dockSubtitle = activeRebate == .none ? mediumLabel : "\(activeRebate.shortTag) · \(mediumLabel)"
+                    Text(dockSubtitle)
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundColor(controller.activeDrawer == .filmLook ? .black.opacity(0.75) : .white.opacity(0.65))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .allowsTightening(true)
                 }
             }
-
-            shutterButton
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(width: controller.isImportMode ? 106 : 116, height: 42, alignment: .leading)
+            .background(controller.activeDrawer == .filmLook ? accent : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity)
-        .background(Color.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private var bottomCompactBar: some View {
+        Group {
+            if controller.isImportMode {
+                HStack(spacing: 7) {
+                    filmSelectorDockButton
+
+                    if controller.isDevelopingImport {
+                        HStack(spacing: 6) {
+                            ProgressView()
+                                .tint(.black)
+                                .scaleEffect(0.8)
+                            Text(controller.importDevelopProgress ?? String(localized: "Developing…"))
+                                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(.black)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(accent, in: Capsule())
+                    } else if controller.importedItems.count > 1 {
+                        Button {
+                            controller.activeDrawer = nil
+                            controller.saveCurrentImportedPhoto()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "square.and.arrow.down")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                Text(String(localized: "Save Current"))
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.72)
+                                    .allowsTightening(true)
+                            }
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                            .background(accent, in: Capsule())
+                        }
+
+                        Button {
+                            controller.activeDrawer = nil
+                            controller.saveAllImportedPhotos()
+                        } label: {
+                            Text(String(format: NSLocalizedString("All (%@)", comment: ""), String(controller.importedItems.count)))
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(accent)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .padding(.horizontal, 9)
+                                .frame(height: 42)
+                                .background(accent.opacity(0.16), in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .stroke(accent.opacity(0.55), lineWidth: 0.8)
+                                )
+                        }
+                    } else {
+                        Button {
+                            controller.activeDrawer = nil
+                            controller.saveCurrentImportedPhoto()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "square.and.arrow.down")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text(String(localized: "Save Photo"))
+                                    .font(.system(size: 12, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                    .allowsTightening(true)
+                            }
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                            .background(accent, in: Capsule())
+                        }
+                    }
+
+                    Button {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.exitImportMode()
+                    } label: {
+                        if controller.importedItems.count > 1 {
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 42, height: 42)
+                                .background(Color.white.opacity(0.12), in: Circle())
+                        } else {
+                            HStack(spacing: 4) {
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                Text(String(localized: "Camera"))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .allowsTightening(true)
+                            }
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .frame(height: 42)
+                            .background(Color.white.opacity(0.12), in: Capsule())
+                        }
+                    }
+                    .accessibilityLabel(String(localized: "Back to Camera"))
+                    .disabled(controller.isDevelopingImport)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity)
+                .background(Color.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 22))
+            } else {
+                ZStack {
+                    HStack(spacing: 8) {
+                        filmSelectorDockButton
+
+                        Spacer(minLength: 74)
+
+                        // 右侧：照片/视频切换 + 曝光/色温锁定
+                        HStack(spacing: 6) {
+                            captureModeSwitchPill
+
+                            let anyLocked = controller.isExposureLocked || controller.isWBLocked
+                            Button(action: {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                let next = !anyLocked
+                                controller.isExposureLocked = next
+                                controller.isWBLocked = next
+                            }) {
+                                Image(systemName: anyLocked ? "lock.fill" : "lock.open")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(anyLocked ? .black : .white)
+                                    .frame(width: 34, height: 34)
+                                    .background(anyLocked ? accent : Color.white.opacity(0.1), in: Circle())
+                            }
+                        }
+                    }
+
+                    shutterButton
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
+                .background(Color.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 22))
+            }
+        }
     }
 
     private var rightLandscapeRail: some View {
         VStack(spacing: 10) {
-            let anyLocked = controller.isExposureLocked || controller.isWBLocked
-            Button(action: {
-                UISelectionFeedbackGenerator().selectionChanged()
-                let next = !anyLocked
-                controller.isExposureLocked = next
-                controller.isWBLocked = next
-            }) {
-                Image(systemName: anyLocked ? "lock.fill" : "lock.open")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(anyLocked ? .black : .white)
-                    .frame(width: 42, height: 42)
-                    .background(anyLocked ? accent : Color.white.opacity(0.1), in: Circle())
+            if controller.isImportMode {
+                Button {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    controller.exitImportMode()
+                } label: {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 42, height: 42)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                }
+                .disabled(controller.isDevelopingImport)
+
+                if controller.importedItems.count > 1 && !controller.isDevelopingImport {
+                    Button {
+                        controller.activeDrawer = nil
+                        controller.saveAllImportedPhotos()
+                    } label: {
+                        Text(String(format: NSLocalizedString("All (%@)", comment: ""), String(controller.importedItems.count)))
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(accent)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .padding(.horizontal, 7)
+                            .frame(height: 30)
+                            .background(accent.opacity(0.16), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(accent.opacity(0.55), lineWidth: 0.8)
+                            )
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    controller.activeDrawer = nil
+                    controller.saveCurrentImportedPhoto()
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 52, height: 52)
+                        if controller.isDevelopingImport {
+                            ProgressView()
+                                .tint(.black)
+                        } else {
+                            Image(systemName: "square.and.arrow.down")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundColor(.black)
+                        }
+                    }
+                }
+                .disabled(controller.isDevelopingImport)
+
+                Spacer()
+            } else {
+                let anyLocked = controller.isExposureLocked || controller.isWBLocked
+                Button(action: {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    let next = !anyLocked
+                    controller.isExposureLocked = next
+                    controller.isWBLocked = next
+                }) {
+                    Image(systemName: anyLocked ? "lock.fill" : "lock.open")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(anyLocked ? .black : .white)
+                        .frame(width: 42, height: 42)
+                        .background(anyLocked ? accent : Color.white.opacity(0.1), in: Circle())
+                }
+
+                captureModeSwitchPill
+
+                if !controller.isRecording {
+                    Menu {
+                        importActionsMenuItems
+                    } label: {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(accent)
+                            .frame(width: 38, height: 38)
+                            .background(Color.white.opacity(0.1), in: Circle())
+                    }
+                    .disabled(controller.isLoadingImport || controller.isDevelopingImport)
+                }
+
+                Spacer()
+
+                if controller.captureMode == .video {
+                    RecordingTimecodeBadge(telemetry: controller.telemetry, isRecording: controller.isRecording)
+                }
+
+                shutterButton
+
+                Spacer()
             }
-
-            captureModeSwitchPill
-
-            Spacer()
-
-            if controller.captureMode == .video {
-                RecordingTimecodeBadge(telemetry: controller.telemetry, isRecording: controller.isRecording)
-            }
-
-            shutterButton
-
-            Spacer()
 
             Button(action: {
                 toggleDrawer(.filmLook)
@@ -1540,7 +2109,9 @@ struct CameraMainView: View {
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(active ? .black : .white.opacity(0.78))
                         .lineLimit(1)
-                        .padding(.horizontal, 8)
+                        .minimumScaleFactor(0.8)
+                        .allowsTightening(true)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 5)
                         .background(active ? accent : Color.clear, in: Capsule())
                 }
@@ -1607,11 +2178,11 @@ struct CameraMainView: View {
             let curDenom = controller.shutterDenom > 0 ? controller.shutterDenom : controller.telemetry.liveShutterDenom
             let idx = stops.enumerated().min(by: { abs($0.element - curDenom) < abs($1.element - curDenom) })?.offset ?? 4
             MagneticStopWheel(
-                title: "快门速度",
+                title: String(localized: "Shutter Speed"),
                 items: stops.map { "1/\($0)" },
                 selectedIndex: idx,
                 isAuto: controller.shutterDenom == 0,
-                autoButtonLabel: "自动",
+                autoButtonLabel: String(localized: "Auto"),
                 accent: accent,
                 onSelectIndex: { i in controller.shutterDenom = stops[i] },
                 onTapAuto: { controller.shutterDenom = 0 }
@@ -1622,11 +2193,11 @@ struct CameraMainView: View {
             let curISO = controller.isoValue > 0 ? controller.isoValue : controller.telemetry.liveISO
             let idx = stops.enumerated().min(by: { abs($0.element - curISO) < abs($1.element - curISO) })?.offset ?? 6
             MagneticStopWheel(
-                title: "ISO 感光度",
+                title: String(localized: "ISO Sensitivity"),
                 items: stops.map { "\($0)" },
                 selectedIndex: idx,
                 isAuto: controller.isoValue == 0,
-                autoButtonLabel: "自动",
+                autoButtonLabel: String(localized: "Auto"),
                 accent: accent,
                 onSelectIndex: { i in controller.isoValue = stops[i] },
                 onTapAuto: { controller.isoValue = 0 }
@@ -1638,18 +2209,18 @@ struct CameraMainView: View {
             let idx = stops.enumerated().min(by: { abs($0.element - curK) < abs($1.element - curK) })?.offset ?? 26
             VStack(spacing: 6) {
                 HStack(spacing: 6) {
-                    wbQuickChip("自动", k: 0)
-                    wbQuickChip("暖光", k: 3200)
-                    wbQuickChip("荧光", k: 4000)
-                    wbQuickChip("日光", k: 5200)
-                    wbQuickChip("阴天", k: 6500)
+                    wbQuickChip(String(localized: "Auto"), k: 0)
+                    wbQuickChip(String(localized: "Tungsten"), k: 3200)
+                    wbQuickChip(String(localized: "Fluorescent"), k: 4000)
+                    wbQuickChip(String(localized: "Daylight"), k: 5200)
+                    wbQuickChip(String(localized: "Cloudy"), k: 6500)
                 }
                 MagneticStopWheel(
-                    title: "色温",
+                    title: String(localized: "WB"),
                     items: stops.map { "\($0)K" },
                     selectedIndex: idx,
                     isAuto: controller.wbKelvin == 0,
-                    autoButtonLabel: "自动",
+                    autoButtonLabel: String(localized: "Auto"),
                     accent: accent,
                     onSelectIndex: { i in controller.wbKelvin = Float(stops[i]) },
                     onTapAuto: { controller.wbKelvin = 0 }
@@ -1660,11 +2231,11 @@ struct CameraMainView: View {
             let evStops: [Float] = stride(from: -2.0, through: 2.001, by: 0.1).map { Float(round($0 * 10) / 10) }
             let idx = evStops.enumerated().min(by: { abs($0.element - controller.evBias) < abs($1.element - controller.evBias) })?.offset ?? 20
             MagneticStopWheel(
-                title: "曝光补偿",
+                title: String(localized: "Exposure Compensation"),
                 items: evStops.map { String(format: "%+.1f EV", $0) },
                 selectedIndex: idx,
                 isAuto: abs(controller.evBias) < 0.05,
-                autoButtonLabel: "归零",
+                autoButtonLabel: String(localized: "Reset"),
                 accent: accent,
                 onSelectIndex: { i in controller.evBias = evStops[i] },
                 onTapAuto: { controller.evBias = 0.0 }
@@ -1685,35 +2256,42 @@ struct CameraMainView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundColor(selected ? .black : .white)
                 .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .allowsTightening(true)
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 5)
                 .background(selected ? accent : Color.black.opacity(0.68), in: Capsule())
         }
     }
 
-    // MARK: - 胶片、相纸、柔光镜与影调微调面板
+    // MARK: - 胶片、相纸、柔光镜、影调微调与胶片边框面板
 
     private var filmAndDiffusionDrawer: some View {
-        VStack(spacing: 8) {
+        let showBorderTab = controller.isImportMode || controller.captureMode == .photo
+        return VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Picker("", selection: $controller.filmSubTab) {
-                    Text("胶卷与相纸").tag(0)
-                    Text("柔光与颗粒").tag(1)
-                    Text("影调微调").tag(2)
-                }
-                .pickerStyle(.segmented)
+                drawerSubTabPicker(showBorderTab: showBorderTab)
 
-                Button("复位") {
-                    var reset = controller.params
-                    reset.filmExposureEV = 0
-                    reset.printExposureEV = 0
-                    reset.magentaFilterShift = 0
-                    reset.yellowFilterShift = 0
-                    reset.halationAmount = 1
-                    reset.grainAmount = 1
-                    reset.diffusionFamily = .off
-                    reset.diffusionStrength = 0.5
-                    controller.params = reset
+                Button(String(localized: "Reset")) {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    if controller.filmSubTab == 3 {
+                        controller.filmRebateStyle = .none
+                        controller.filmRebateOrientation = .horizontal
+                        controller.customRebateImprint = ""
+                        controller.rebateFrameNumber = 1
+                    } else {
+                        var reset = controller.params
+                        reset.filmExposureEV = 0
+                        reset.printExposureEV = 0
+                        reset.magentaFilterShift = 0
+                        reset.yellowFilterShift = 0
+                        reset.halationAmount = 1
+                        reset.grainAmount = 1
+                        reset.diffusionFamily = .off
+                        reset.diffusionStrength = 0.5
+                        controller.params = reset
+                    }
                 }
                 .font(.system(size: 11, weight: .bold))
                 .foregroundColor(accent)
@@ -1722,9 +2300,9 @@ struct CameraMainView: View {
             }
 
             if controller.filmSubTab == 0 {
-                Picker("类别", selection: $controller.selectedCategory) {
+                Picker(String(localized: "Category"), selection: $controller.selectedCategory) {
                     ForEach(FilmCategory.allCases, id: \.rawValue) { cat in
-                        Text(cat.rawValue).tag(cat)
+                        Text(cat.displayName).tag(cat)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -1761,7 +2339,7 @@ struct CameraMainView: View {
                 if currentFilm.category != .blackAndWhite {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            Text("相纸")
+                            Text(String(localized: "Print Paper"))
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundColor(.white.opacity(0.55))
                                 .padding(.trailing, 2)
@@ -1791,12 +2369,21 @@ struct CameraMainView: View {
                     }
                     .frame(height: 30)
                 } else {
-                    Picker("反差号", selection: $controller.params.bwGradeIndex) {
-                        ForEach(0..<SpectralCatalog.bwGrades.count, id: \.self) { g in
-                            Text("反差 \(SpectralCatalog.bwGrades[g])").tag(g)
+                    HStack(spacing: 6) {
+                        Text(String(localized: "Contrast Grade"))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.55))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                            .allowsTightening(true)
+                        Picker(String(localized: "Contrast Grade"), selection: $controller.params.bwGradeIndex) {
+                            ForEach(0..<SpectralCatalog.bwGrades.count, id: \.self) { g in
+                                Text(SpectralCatalog.bwGrades[g]).tag(g)
+                            }
                         }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
+                    .frame(height: 30)
                 }
             } else if controller.filmSubTab == 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -1823,10 +2410,12 @@ struct CameraMainView: View {
 
                 if controller.params.diffusionFamily != .off {
                     HStack(spacing: 6) {
-                        Text("柔光强度")
+                        Text(String(localized: "Diffusion Strength"))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(.white.opacity(0.75))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .allowsTightening(true)
                         ForEach([(Float(0.125), "1/8"), (Float(0.25), "1/4"), (Float(0.5), "1/2"), (Float(1.0), "1"), (Float(2.0), "2")], id: \.1) { val, lbl in
                             let sel = abs(controller.params.diffusionStrength - val) < 0.05
                             Button(lbl) {
@@ -1845,20 +2434,22 @@ struct CameraMainView: View {
                 }
 
                 HStack(spacing: 12) {
-                    miniSlider("高光光晕", value: $controller.params.halationAmount, range: 0...2, fmt: "%.1f")
-                    miniSlider("银盐颗粒", value: $controller.params.grainAmount, range: 0...2, fmt: "%.1f")
+                    miniSlider(String(localized: "Halation"), value: $controller.params.halationAmount, range: 0...2, fmt: "%.1f")
+                    miniSlider(String(localized: "Film Grain"), value: $controller.params.grainAmount, range: 0...2, fmt: "%.1f")
                 }
-            } else {
+            } else if controller.filmSubTab == 2 {
                 HStack(spacing: 12) {
-                    miniSlider("胶片曝光", value: $controller.params.filmExposureEV, range: -2.5...2.5, fmt: "%+.1f")
-                    miniSlider("冲印明暗", value: $controller.params.printExposureEV, range: -1.5...1.5, fmt: "%+.1f")
+                    miniSlider(String(localized: "Film Exposure"), value: $controller.params.filmExposureEV, range: -2.5...2.5, fmt: "%+.1f")
+                    miniSlider(String(localized: "Print Exposure"), value: $controller.params.printExposureEV, range: -1.5...1.5, fmt: "%+.1f")
                 }
                 if currentFilm.category == .colorNegative {
                     HStack(spacing: 12) {
-                        miniSlider("冲印冷暖 Y", value: $controller.params.yellowFilterShift, range: -25...25, fmt: "%+.0f")
-                        miniSlider("冲印绿品 M", value: $controller.params.magentaFilterShift, range: -25...25, fmt: "%+.0f")
+                        miniSlider(String(localized: "Print Warmth Y"), value: $controller.params.yellowFilterShift, range: -25...25, fmt: "%+.0f")
+                        miniSlider(String(localized: "Print Tint M"), value: $controller.params.magentaFilterShift, range: -25...25, fmt: "%+.0f")
                     }
                 }
+            } else if showBorderTab {
+                filmBorderTabContent
             }
         }
         .padding(10)
@@ -1870,6 +2461,183 @@ struct CameraMainView: View {
         )
     }
 
+    private func drawerSubTabPicker(showBorderTab: Bool) -> some View {
+        let items: [(Int, String)] = showBorderTab
+            ? [
+                (0, String(localized: "Film & Print Paper")),
+                (1, String(localized: "Diffusion & Grain")),
+                (2, String(localized: "Tone Adjustments")),
+                (3, String(localized: "Film Rebate"))
+            ]
+            : [
+                (0, String(localized: "Film & Print Paper")),
+                (1, String(localized: "Diffusion & Grain")),
+                (2, String(localized: "Tone Adjustments"))
+            ]
+        return HStack(spacing: 2) {
+            ForEach(items, id: \.0) { tag, title in
+                let selected = controller.filmSubTab == tag
+                Button(action: {
+                    guard controller.filmSubTab != tag else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    controller.filmSubTab = tag
+                }) {
+                    Text(title)
+                        .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                        .foregroundColor(selected ? .white : .white.opacity(0.66))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.68)
+                        .allowsTightening(true)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .background(
+                            selected ? Color.white.opacity(0.22) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+    }
+
+    private var filmBorderTabContent: some View {
+        let activeStyle = controller.activePhotoRebateStyle
+        let activeOrientation = controller.filmRebateOrientation
+        let resolvedImprint = controller.resolvedRebateImprint(for: currentFilm)
+        let frameStr = String(format: "%02d", controller.previewRebateFrameNumber)
+
+        return VStack(spacing: 8) {
+            // 第一层：三张等宽图形化边框卡片（无边框 / 135 齿孔 / 120 片基），眯眼即可区分物理形态
+            HStack(spacing: 8) {
+                ForEach(FilmRebateStyle.allCases) { style in
+                    let selected = activeStyle == style
+                    let isLocked = style.requiresProPurchase && !purchaseManager.isProUnlocked
+                    Button(action: {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.selectFilmRebateStyle(style)
+                    }) {
+                        ZStack(alignment: .topTrailing) {
+                            VStack(spacing: 5) {
+                                FilmRebateStyleThumbnailView(
+                                    style: style,
+                                    orientation: activeOrientation,
+                                    isSelected: selected,
+                                    accent: accent
+                                )
+
+                                Text(style.title)
+                                    .font(.system(size: 10.5, weight: selected ? .bold : .semibold))
+                                    .foregroundColor(selected ? accent : .white.opacity(0.84))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                    .allowsTightening(true)
+                            }
+                            .padding(.vertical, 7)
+                            .padding(.horizontal, 6)
+                            .frame(maxWidth: .infinity)
+
+                            if isLocked {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundColor(.white.opacity(0.62))
+                                    .padding(6)
+                            }
+                        }
+                        .background(
+                            selected ? accent.opacity(0.16) : Color.white.opacity(0.07),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(selected ? accent.opacity(0.75) : Color.white.opacity(0.10), lineWidth: selected ? 1.1 : 0.6)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            // 第二层（渐进式披露：仅在启用 135 / 120 边框时出现）：左侧横向/纵向走片切换 + 右侧边字与张数刻印入口
+            if activeStyle != .none {
+                HStack(spacing: 8) {
+                    HStack(spacing: 2) {
+                        ForEach(FilmRebateOrientation.allCases) { orient in
+                            let isSel = activeOrientation == orient
+                            Button(action: {
+                                guard activeOrientation != orient else { return }
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                controller.filmRebateOrientation = orient
+                            }) {
+                                HStack(spacing: 4.5) {
+                                    rebateOrientationMiniIcon(orient, color: isSel ? .black : .white.opacity(0.78))
+                                    Text(orient.title)
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundColor(isSel ? .black : .white.opacity(0.82))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.78)
+                                }
+                                .padding(.horizontal, 10)
+                                .frame(height: 28)
+                                .background(isSel ? accent : Color.clear, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(2)
+                    .background(Color.white.opacity(0.09), in: Capsule())
+
+                    Button(action: {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.showRebateImprintSheet = true
+                    }) {
+                        HStack(spacing: 6) {
+                            Text("\(resolvedImprint) · \(frameStr)")
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(accent)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                                .allowsTightening(true)
+
+                            Spacer(minLength: 2)
+
+                            Image(systemName: "pencil")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white.opacity(0.72))
+                        }
+                        .padding(.horizontal, 11)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.white.opacity(0.16), lineWidth: 0.6)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rebateOrientationMiniIcon(_ orientation: FilmRebateOrientation, color: Color) -> some View {
+        if orientation == .horizontal {
+            VStack(spacing: 3.5) {
+                Capsule().fill(color).frame(width: 11, height: 1.8)
+                Capsule().fill(color).frame(width: 11, height: 1.8)
+            }
+            .frame(width: 12, height: 10)
+        } else {
+            HStack(spacing: 4.5) {
+                Capsule().fill(color).frame(width: 1.8, height: 9.5)
+                Capsule().fill(color).frame(width: 1.8, height: 9.5)
+            }
+            .frame(width: 12, height: 10)
+        }
+    }
+
     private func miniSlider(_ title: String, value: Binding<Float>, range: ClosedRange<Float>, fmt: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
@@ -1877,6 +2645,8 @@ struct CameraMainView: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.white.opacity(0.8))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .allowsTightening(true)
                 Spacer()
                 Text(String(format: fmt, value.wrappedValue))
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -1891,10 +2661,12 @@ struct CameraMainView: View {
         Text(text)
             .font(.system(size: 11.5, weight: .semibold))
             .foregroundColor(.black)
-            .lineLimit(1)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(accent, in: Capsule())
+            .background(accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -1915,3 +2687,13 @@ private struct FocusReticleShape: Shape {
     }
 }
 
+
+private extension FilmCategory {
+    var displayName: String {
+        switch self {
+        case .colorNegative: return String(localized: "Color Negative")
+        case .slidePositive: return String(localized: "Color Slide")
+        case .blackAndWhite: return String(localized: "Black & White Negative")
+        }
+    }
+}

@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "Allow camera access to capture photos and videos with film looks.";
+"NSMicrophoneUsageDescription" = "Allow microphone access to record sound with your videos.";
+"NSPhotoLibraryAddUsageDescription" = "Allow Photos access to save your photos and videos.";

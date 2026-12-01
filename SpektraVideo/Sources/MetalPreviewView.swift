@@ -8,6 +8,7 @@ final class MetalCanvasCoordinator: NSObject, MTKViewDelegate {
     private let lock = NSLock()
     private var latestTexture: MTLTexture?
     private var redrawPending: Bool = false
+    private var customPhotoRectInView: CGRect? = nil
     private(set) var lastTextureSize: CGSize = CGSize(width: 1080, height: 1920)
     weak var mtkView: MTKView?
 
@@ -38,41 +39,97 @@ final class MetalCanvasCoordinator: NSObject, MTKViewDelegate {
         }
     }
 
+    func clear() {
+        lock.lock()
+        latestTexture = nil
+        let shouldSchedule = !redrawPending
+        if shouldSchedule {
+            redrawPending = true
+        }
+        lock.unlock()
+
+        if shouldSchedule {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.mtkView?.setNeedsDisplay()
+            }
+        }
+    }
+
+    func setCustomPhotoRect(_ rect: CGRect?) {
+        lock.lock()
+        let changed: Bool
+        switch (customPhotoRectInView, rect) {
+        case (nil, nil):
+            changed = false
+        case let (a?, b?):
+            changed = abs(a.minX - b.minX) > 0.2 || abs(a.minY - b.minY) > 0.2
+                || abs(a.width - b.width) > 0.2 || abs(a.height - b.height) > 0.2
+        default:
+            changed = true
+        }
+        customPhotoRectInView = rect
+        let shouldSchedule = changed && !redrawPending
+        if shouldSchedule {
+            redrawPending = true
+        }
+        lock.unlock()
+
+        if shouldSchedule {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.mtkView?.setNeedsDisplay()
+            }
+        }
+    }
+
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
         lock.lock()
         let tex = latestTexture
+        let customRect = customPhotoRectInView
         redrawPending = false
         lock.unlock()
 
-        guard let texture = tex,
-              let drawable = view.currentDrawable,
+        guard let drawable = view.currentDrawable,
               let rpd = view.currentRenderPassDescriptor,
               let cmdBuf = engine.commandQueue.makeCommandBuffer(),
               let enc = cmdBuf.makeRenderCommandEncoder(descriptor: rpd) else {
             return
         }
 
-        let viewW = max(Float(view.drawableSize.width), 1.0)
-        let viewH = max(Float(view.drawableSize.height), 1.0)
-        let texW = max(Float(texture.width), 1.0)
-        let texH = max(Float(texture.height), 1.0)
+        if let texture = tex {
+            var transform = SIMD4<Float>(1.0, 1.0, 0.0, 0.0)
+            let boundsW = Float(view.bounds.width)
+            let boundsH = Float(view.bounds.height)
+            if let customRect, boundsW > 1.0, boundsH > 1.0, customRect.width > 1.0, customRect.height > 1.0 {
+                let sx = Float(customRect.width) / boundsW
+                let sy = Float(customRect.height) / boundsH
+                let ox = (Float(customRect.midX) / boundsW) * 2.0 - 1.0
+                let oy = 1.0 - (Float(customRect.midY) / boundsH) * 2.0
+                transform = SIMD4<Float>(sx, sy, ox, oy)
+            } else {
+                let viewW = max(Float(view.drawableSize.width), 1.0)
+                let viewH = max(Float(view.drawableSize.height), 1.0)
+                let texW = max(Float(texture.width), 1.0)
+                let texH = max(Float(texture.height), 1.0)
 
-        let viewAspect = viewW / viewH
-        let texAspect = texW / texH
+                let viewAspect = viewW / viewH
+                let texAspect = texW / texH
 
-        var scale = SIMD2<Float>(1.0, 1.0)
-        if texAspect > viewAspect {
-            scale.y = viewAspect / texAspect
-        } else {
-            scale.x = texAspect / viewAspect
+                if texAspect > viewAspect {
+                    transform.y = viewAspect / texAspect
+                } else {
+                    transform.x = texAspect / viewAspect
+                }
+            }
+
+            enc.setRenderPipelineState(engine.displayRenderPipeline)
+            enc.setVertexBytes(&transform, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            enc.setFragmentTexture(texture, index: 0)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
-
-        enc.setRenderPipelineState(engine.displayRenderPipeline)
-        enc.setVertexBytes(&scale, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-        enc.setFragmentTexture(texture, index: 0)
-        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         enc.endEncoding()
 
         cmdBuf.present(drawable)
@@ -87,18 +144,22 @@ final class MetalCanvasCoordinator: NSObject, MTKViewDelegate {
 
         lock.lock()
         let texSize = lastTextureSize
+        let customRect = customPhotoRectInView
         lock.unlock()
 
-        let viewAspect = bounds.width / bounds.height
-        let texAspect = max(texSize.width, 1.0) / max(texSize.height, 1.0)
-
         var videoRect = bounds
-        if texAspect > viewAspect {
-            let fittedH = bounds.width / texAspect
-            videoRect = CGRect(x: 0, y: (bounds.height - fittedH) * 0.5, width: bounds.width, height: fittedH)
+        if let customRect, customRect.width > 1, customRect.height > 1 {
+            videoRect = customRect
         } else {
-            let fittedW = bounds.height * texAspect
-            videoRect = CGRect(x: (bounds.width - fittedW) * 0.5, y: 0, width: fittedW, height: bounds.height)
+            let viewAspect = bounds.width / bounds.height
+            let texAspect = max(texSize.width, 1.0) / max(texSize.height, 1.0)
+            if texAspect > viewAspect {
+                let fittedH = bounds.width / texAspect
+                videoRect = CGRect(x: 0, y: (bounds.height - fittedH) * 0.5, width: bounds.width, height: fittedH)
+            } else {
+                let fittedW = bounds.height * texAspect
+                videoRect = CGRect(x: (bounds.width - fittedW) * 0.5, y: 0, width: fittedW, height: bounds.height)
+            }
         }
 
         guard videoRect.insetBy(dx: -8, dy: -8).contains(pt) else { return }
@@ -114,6 +175,7 @@ final class MetalCanvasCoordinator: NSObject, MTKViewDelegate {
 
 struct MetalPreviewView: UIViewRepresentable {
     let coordinator: MetalCanvasCoordinator
+    var customPhotoRect: CGRect? = nil
 
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: coordinator.engine.device)
@@ -150,5 +212,6 @@ struct MetalPreviewView: UIViewRepresentable {
 
     func updateUIView(_ uiView: MTKView, context: Context) {
         coordinator.mtkView = uiView
+        coordinator.setCustomPhotoRect(customPhotoRect)
     }
 }

@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "フィルム調の写真やビデオを撮影するため、カメラへのアクセスを許可してください。";
+"NSMicrophoneUsageDescription" = "ビデオの音声を録音するため、マイクへのアクセスを許可してください。";
+"NSPhotoLibraryAddUsageDescription" = "撮影した写真やビデオを「写真」に保存するため、アクセスを許可してください。";

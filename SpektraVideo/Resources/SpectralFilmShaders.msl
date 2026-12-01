@@ -627,7 +627,7 @@ struct FullscreenVertexOut {
 
 vertex FullscreenVertexOut spk_fullscreen_vertex(
     uint vid [[vertex_id]],
-    constant float2* scaleXY [[buffer(0)]]
+    constant float4* viewportTransform [[buffer(0)]]
 ) {
     const float2 positions[4] = {
         float2(-1.0f, -1.0f),
@@ -642,7 +642,7 @@ vertex FullscreenVertexOut spk_fullscreen_vertex(
         float2(1.0f, 0.0f)
     };
     FullscreenVertexOut out;
-    out.position = float4(positions[vid] * scaleXY[0], 0.0f, 1.0f);
+    out.position = float4(positions[vid] * viewportTransform[0].xy + viewportTransform[0].zw, 0.0f, 1.0f);
     out.uv = uvs[vid];
     return out;
 }
@@ -745,7 +745,8 @@ kernel void spk_still_develop_and_print_spectral(
     if (f.split_ratio > 0.01f && f.has_record_out == 0u) {
         uint splitX = uint(float(outW) * f.split_ratio);
         if (gid.x < splitX) {
-            previewTex.write(float4(clamp(encodedRGB, 0.0f, 1.0f), 1.0f), gid);
+            float3 origRGB = (engine.sourceMode == 3) ? cbcrTex.sample(linearSampler, uv).rgb : encodedRGB;
+            previewTex.write(float4(clamp(origRGB, 0.0f, 1.0f), 1.0f), gid);
             return;
         }
         if (abs(int(gid.x) - int(splitX)) <= 1) {
@@ -829,7 +830,8 @@ kernel void spk_still_develop_and_print_spectral(
     if (f.split_ratio > 0.01f) {
         uint splitX = uint(float(outW) * f.split_ratio);
         if (gid.x < splitX) {
-            previewTex.write(float4(clamp(encodedRGB, 0.0f, 1.0f), 1.0f), gid);
+            float3 origRGB = (engine.sourceMode == 3) ? cbcrTex.sample(linearSampler, uv).rgb : encodedRGB;
+            previewTex.write(float4(clamp(origRGB, 0.0f, 1.0f), 1.0f), gid);
             return;
         }
         if (abs(int(gid.x) - int(splitX)) <= 1) {

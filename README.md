@@ -39,7 +39,7 @@ A real-time spectral film and darkroom print camera for iPhone. Point the lens, 
 
 Requires Xcode 16 or later and an iPhone running iOS 18.0 or later (iPhone 15 Pro / 16 Pro or later required for hardware 10-bit Apple Log recording).
 
-Self-compiled open-source builds include all features from the first launch: social platform export presets, saving processed photos with DNG originals, and saving processed videos with Apple Log originals.
+Self-compiled open-source builds include all features from the first launch: 135 sprocket & 120 film rebate borders, social platform export presets, saving processed photos with DNG originals, and saving processed videos with Apple Log originals.
 
 1. Clone this repository:
 

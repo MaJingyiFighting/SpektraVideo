@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+AB0000000000000000000001 = {isa = PBXBuildFile; fileRef = AB0000000000000000000002; };
+AA0000000000000000000001 = {isa = PBXBuildFile; fileRef = AA0000000000000000000002; };
 		100000000000000000000001 /* SpektraVideoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000001 /* SpektraVideoApp.swift */; };
 		100000000000000000000002 /* CameraMainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* CameraMainView.swift */; };
 		100000000000000000000003 /* MetalPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* MetalPreviewView.swift */; };
@@ -33,9 +35,24 @@
 		100000000000000000000025 /* spectral.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000025 /* spectral.cpp */; };
 		100000000000000000000026 /* ProPurchaseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* ProPurchaseManager.swift */; };
 		100000000000000000000027 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000027 /* Assets.xcassets */; };
+		100000000000000000000029 /* FilmRebateBorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000029 /* FilmRebateBorder.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+AB0000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = "SpektraVideo/Resources/en.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+AB0000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "SpektraVideo/Resources/zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+AB0000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "SpektraVideo/Resources/zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+AB0000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = "SpektraVideo/Resources/ja.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+AB0000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = "SpektraVideo/Resources/de.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+AB0000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = "SpektraVideo/Resources/fr.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+AB0000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = "SpektraVideo/Resources/es.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+AA0000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = "SpektraVideo/Resources/en.lproj/Localizable.strings"; sourceTree = "<group>"; };
+AA0000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "SpektraVideo/Resources/zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+AA0000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "SpektraVideo/Resources/zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
+AA0000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = "SpektraVideo/Resources/ja.lproj/Localizable.strings"; sourceTree = "<group>"; };
+AA0000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = "SpektraVideo/Resources/de.lproj/Localizable.strings"; sourceTree = "<group>"; };
+AA0000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = "SpektraVideo/Resources/fr.lproj/Localizable.strings"; sourceTree = "<group>"; };
+AA0000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = "SpektraVideo/Resources/es.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		200000000000000000000001 /* SpektraVideoApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/SpektraVideoApp.swift"; sourceTree = "<group>"; };
 		200000000000000000000002 /* CameraMainView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/CameraMainView.swift"; sourceTree = "<group>"; };
 		200000000000000000000003 /* MetalPreviewView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/MetalPreviewView.swift"; sourceTree = "<group>"; };
@@ -64,6 +81,7 @@
 		DDD5B8E3A394D3A998B477FA /* SpektraVideo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpektraVideo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000026 /* ProPurchaseManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/ProPurchaseManager.swift"; sourceTree = "<group>"; };
 		200000000000000000000027 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = "SpektraVideo/Resources/Assets.xcassets"; sourceTree = "<group>"; };
+		200000000000000000000029 /* FilmRebateBorder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/FilmRebateBorder.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -75,6 +93,11 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+AB0000000000000000000002 = {isa = PBXVariantGroup; children = (AB0000000000000000000003, AB0000000000000000000004, AB0000000000000000000005, AB0000000000000000000006, AB0000000000000000000007, AB0000000000000000000008, AB0000000000000000000009,); name = InfoPlist.strings; sourceTree = "<group>"; };
+AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA0000000000000000000003, AA0000000000000000000004, AA0000000000000000000005, AA0000000000000000000006, AA0000000000000000000007, AA0000000000000000000008, AA0000000000000000000009,); name = Localizable.strings; sourceTree = "<group>"; };
+/* End PBXVariantGroup section */
 
 /* Begin PBXGroup section */
 		612CB24D45FD4CCFD5D7E7EA /* Products */ = {
@@ -95,6 +118,8 @@
 				200000000000000000000004 /* LogCameraController.swift */,
 				200000000000000000000005 /* SpectralFilmMetalEngine.swift */,
 				200000000000000000000006 /* SpectralDatabaseGenerated.swift */,
+				AB0000000000000000000002,
+				AA0000000000000000000002,
 				200000000000000000000007 /* SpectralFilmShaders.msl */,
 				200000000000000000000008 /* engine */,
 				200000000000000000000009 /* SpektraCoreBridge.h */,
@@ -115,6 +140,7 @@
 				200000000000000000000024 /* setup_cache.cpp */,
 				200000000000000000000025 /* spectral.cpp */,
 				200000000000000000000026 /* ProPurchaseManager.swift */,
+				200000000000000000000029 /* FilmRebateBorder.swift */,
 				200000000000000000000027 /* Assets.xcassets */,
 			);
 			sourceTree = "<group>";
@@ -135,6 +161,8 @@
 			dependencies = (
 			);
 			name = SpektraVideo;
+			packageProductDependencies = (
+			);
 			productName = SpektraVideo;
 			productReference = DDD5B8E3A394D3A998B477FA /* SpektraVideo.app */;
 			productType = "com.apple.product-type.application";
@@ -150,15 +178,22 @@
 			};
 			buildConfigurationList = F950CE0989CA6C7B2E0D7F7B /* Build configuration list for PBXProject "SpektraVideo" */;
 			compatibilityVersion = "Xcode 3.2";
-			developmentRegion = zh-Hans;
+			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
-				"zh-Hans",
 				en,
+				"zh-Hans",
+				"zh-Hant",
+				ja,
+				de,
+				fr,
+				es,
 				Base,
 			);
 			mainGroup = D26569027870CEC3EE6C9A5D;
 			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+			);
 			preferredProjectObjectVersion = 100;
 			productRefGroup = 612CB24D45FD4CCFD5D7E7EA /* Products */;
 			projectDirPath = "";
@@ -174,6 +209,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AB0000000000000000000001,
+				AA0000000000000000000001,
 				100000000000000000000007 /* SpectralFilmShaders.msl in Resources */,
 				100000000000000000000008 /* engine in Resources */,
 				100000000000000000000027 /* Assets.xcassets in Resources */,
@@ -194,6 +231,7 @@
 				100000000000000000000005 /* SpectralFilmMetalEngine.swift in Sources */,
 				100000000000000000000006 /* SpectralDatabaseGenerated.swift in Sources */,
 				100000000000000000000026 /* ProPurchaseManager.swift in Sources */,
+				100000000000000000000029 /* FilmRebateBorder.swift in Sources */,
 				100000000000000000000010 /* SpektraCoreBridge.cpp in Sources */,
 				100000000000000000000011 /* blob.cpp in Sources */,
 				100000000000000000000012 /* cam16.cpp in Sources */,
@@ -315,7 +353,7 @@
 			buildSettings = {
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -329,20 +367,20 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_KEY_CFBundleDisplayName = SpektraVideo;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "用于实时采集 Apple Log 视频流并进行光谱胶片与相纸渲染";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于在录制胶片视频时同步录制现场声音";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "用于将录制完成的胶片视频与 Apple Log 原片保存到系统相册";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Allow camera access to capture photos and videos with film looks.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Allow microphone access to record sound with your videos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Allow Photos access to save your photos and videos.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = app.spektravideo.cam;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "SpektraVideo/Sources/SpektraVideo-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;
 			};
 			name = OpenSource;
@@ -352,7 +390,7 @@
 			buildSettings = {
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -366,20 +404,20 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_KEY_CFBundleDisplayName = SpektraVideo;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "用于实时采集 Apple Log 视频流并进行光谱胶片与相纸渲染";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于在录制胶片视频时同步录制现场声音";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "用于将录制完成的胶片视频与 Apple Log 原片保存到系统相册";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Allow camera access to capture photos and videos with film looks.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Allow microphone access to record sound with your videos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Allow Photos access to save your photos and videos.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = app.spektravideo.cam;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "SpektraVideo/Sources/SpektraVideo-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
@@ -389,7 +427,7 @@
 			buildSettings = {
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -403,21 +441,21 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_KEY_CFBundleDisplayName = SpektraVideo;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCameraUsageDescription = "用于实时采集 Apple Log 视频流并进行光谱胶片与相纸渲染";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用于在录制胶片视频时同步录制现场声音";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "用于将录制完成的胶片视频与 Apple Log 原片保存到系统相册";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Allow camera access to capture photos and videos with film looks.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Allow microphone access to record sound with your videos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Allow Photos access to save your photos and videos.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = app.spektravideo.cam;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "SpektraVideo/Sources/SpektraVideo-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -432,7 +470,7 @@
 				F102E63D50C0A27036CD483B /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
+			defaultConfigurationName = OpenSource;
 		};
 		F950CE0989CA6C7B2E0D7F7B /* Build configuration list for PBXProject "SpektraVideo" */ = {
 			isa = XCConfigurationList;
@@ -442,7 +480,7 @@
 				94ECBFADFF29A0617BBDA928 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
+			defaultConfigurationName = OpenSource;
 		};
 /* End XCConfigurationList section */
 	};
