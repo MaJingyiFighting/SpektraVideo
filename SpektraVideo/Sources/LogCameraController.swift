@@ -450,6 +450,8 @@ final class LogCameraController: NSObject, ObservableObject {
     var wheelLastHapticTenth: Int = -1
     var wheelAutoCollapseGen: Int = 0
     @Published var isFrontCamera: Bool = false
+    private var lastBackLensId: String = "back_24"
+    private var lastBackDisplayZoom: Float = 1.0
     private var telephotoBaseZoom: Float = 5.0
     private var pinchStartZoom: Float = 1.0
     private var pendingLensSwitchWork: DispatchWorkItem?
@@ -1001,6 +1003,38 @@ final class LogCameraController: NSObject, ObservableObject {
         session.commitConfiguration()
     }
 
+    var hasFrontCamera: Bool {
+        lenses.contains(where: { $0.position == .front })
+    }
+
+    func toggleFrontBackCamera() {
+        guard !isCapturingPhoto, !isChangingSession else { return }
+        guard !isRecording else {
+            showToast(String(localized: "Stop recording before switching cameras."))
+            return
+        }
+        if isFrontCamera {
+            guard let backLens = lenses.first(where: { $0.id == lastBackLensId && $0.position == .back })
+                ?? lenses.first(where: { $0.id == "back_24" && $0.position == .back })
+                ?? lenses.first(where: { $0.position == .back }) else { return }
+            selectionFeedback.selectionChanged()
+            isFrontCamera = false
+            selectedLensId = backLens.id
+            displayZoom = lastBackDisplayZoom
+            sessionQueue.async { [weak self] in
+                guard let self else { return }
+                self.updateSessionConfiguration {
+                    self.attachLensLocked(backLens)
+                }
+            }
+        } else {
+            guard let frontLens = lenses.first(where: { $0.position == .front }) else { return }
+            lastBackLensId = selectedLensId
+            lastBackDisplayZoom = displayZoom
+            selectLens(frontLens)
+        }
+    }
+
     func selectLens(_ lens: LensOption) {
         guard !isCapturingPhoto, !isChangingSession else { return }
         selectionFeedback.selectionChanged()
@@ -1339,8 +1373,14 @@ final class LogCameraController: NSObject, ObservableObject {
                 let nativeZ = self.nativeZoomFactor(forDisplayZoom: self.displayZoom, on: device)
                 self.updateSessionConfiguration {
                     self.applyCaptureModeFormatAndColorSpaceLocked(on: device, initialZoom: nativeZ)
-                    if let connection = self.videoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
-                        connection.videoRotationAngle = 90
+                    if let connection = self.videoOutput.connection(with: .video) {
+                        if connection.isVideoRotationAngleSupported(90) {
+                            connection.videoRotationAngle = 90
+                        }
+                        if connection.isVideoMirroringSupported {
+                            connection.automaticallyAdjustsVideoMirroring = false
+                            connection.isVideoMirrored = (device.position == .front)
+                        }
                     }
                     self.applyExposureOnDevice(device)
                     self.applyWhiteBalanceOnDevice(device)

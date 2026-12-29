@@ -1766,6 +1766,23 @@ struct CameraMainView: View {
                     }
                     .disabled(controller.isLoadingImport || controller.isDevelopingImport)
                     Spacer()
+                    if controller.hasFrontCamera {
+                        Button {
+                            controller.toggleFrontBackCamera()
+                        } label: {
+                            Image(systemName: "arrow.triangle.2.circlepath.camera")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 34, height: 34)
+                                .background(Color.black.opacity(0.58), in: Circle())
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.white.opacity(0.16), lineWidth: 0.7)
+                                )
+                        }
+                        .accessibilityLabel(String(localized: "Switch Camera"))
+                        .disabled(controller.isCapturingPhoto)
+                    }
                 }
             }
         }
@@ -2117,6 +2134,20 @@ struct CameraMainView: View {
                 captureModeSwitchPill
 
                 if !controller.isRecording {
+                    if controller.hasFrontCamera {
+                        Button {
+                            controller.toggleFrontBackCamera()
+                        } label: {
+                            Image(systemName: "arrow.triangle.2.circlepath.camera")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 38, height: 38)
+                                .background(Color.white.opacity(0.1), in: Circle())
+                        }
+                        .accessibilityLabel(String(localized: "Switch Camera"))
+                        .disabled(controller.isCapturingPhoto)
+                    }
+
                     Menu {
                         importActionsMenuItems
                     } label: {
