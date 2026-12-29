@@ -115,6 +115,7 @@
 "Shutter Speed" = "Shutter Speed";
 "Standard" = "Standard";
 "Stop recording before switching cameras." = "Stop recording before switching cameras.";
+"Stop recording before using manual ISO or shutter." = "Stop recording before using manual ISO or shutter.";
 "Switched to %@ export settings" = "Switched to %@ export settings";
 "This camera does not support photo capture." = "This camera does not support photo capture.";
 "This camera does not support this RAW format." = "This camera does not support this RAW format.";
@@ -165,3 +166,25 @@
 "135 Sprocket & 120 Film Borders" = "135 Sprocket & 120 Film Borders";
 "Live viewfinder framing, photo capture, and imported RAW prints." = "Live viewfinder framing, photo capture, and imported RAW prints.";
 "All paid feature source code is free on %@. On a tight budget, build from source — or purchase directly to support the open-source developer." = "All paid feature source code is free on %@. On a tight budget, build from source — or purchase directly to support the open-source developer.";
+"Previous Crash Detected" = "Previous Crash Detected";
+"Share Report" = "Share Report";
+"Not Now" = "Not Now";
+"Share an anonymous diagnostic report to help fix this issue. It includes device model, camera settings, and crash log only—no photos or personal data." = "Share an anonymous diagnostic report to help fix this issue. It includes device model, camera settings, and crash log only—no photos or personal data.";
+
+"Cinema Negative" = "Cinema";
+"Presets" = "Presets";
+"Save Look Preset" = "Save Look Preset";
+"Preset Name" = "Preset Name";
+"Save" = "Save";
+"Cancel" = "Cancel";
+"Saves the current film, paper, diffusion, grain, and tone settings." = "Saves the current film, paper, diffusion, grain, and tone settings.";
+"Rename Preset" = "Rename Preset";
+"No Saved Presets" = "No Saved Presets";
+"Save your current film, paper, and adjustments for quick switching." = "Save your current film, paper, and adjustments for quick switching.";
+"Save Preset" = "Save Preset";
+"Update with Current Look" = "Update with Current Look";
+"Rename" = "Rename";
+"Delete" = "Delete";
+"Saved preset \"%@\"" = "Saved preset \"%@\"";
+"Updated preset \"%@\"" = "Updated preset \"%@\"";
+"Deleted preset \"%@\"" = "Deleted preset \"%@\"";

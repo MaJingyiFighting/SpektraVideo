@@ -1009,7 +1009,12 @@ private enum MenuGutterIcons {
 struct CameraMainView: View {
     @StateObject private var controller = LogCameraController()
     @ObservedObject private var purchaseManager = ProPurchaseManager.shared
+    @ObservedObject private var diagnostics = CrashDiagnosticsManager.shared
     @State private var showAboutModal = false
+    @State private var showSavePresetAlert = false
+    @State private var presetNameDraft = ""
+    @State private var renamingPreset: FilmLookPreset? = nil
+    @State private var renamePresetDraft = ""
 
     private let accent = Color(red: 0.95, green: 0.74, blue: 0.24)
 
@@ -1179,6 +1184,49 @@ struct CameraMainView: View {
                 defaultFilmImprint: FilmRebateCatalog.defaultEdgeImprint(for: currentFilm),
                 accent: accent
             )
+        }
+        .alert(
+            String(localized: "Previous Crash Detected"),
+            isPresented: $diagnostics.shouldPromptCrashReport
+        ) {
+            Button(String(localized: "Share Report")) {
+                diagnostics.exportPendingCrashReport()
+            }
+            Button(String(localized: "Not Now"), role: .cancel) {
+                diagnostics.dismissPendingCrashReport()
+            }
+        } message: {
+            Text(String(localized: "Share an anonymous diagnostic report to help fix this issue. It includes device model, camera settings, and crash log only—no photos or personal data."))
+        }
+        .alert(
+            String(localized: "Save Look Preset"),
+            isPresented: $showSavePresetAlert
+        ) {
+            TextField(String(localized: "Preset Name"), text: $presetNameDraft)
+            Button(String(localized: "Save")) {
+                controller.saveCurrentLookAsPreset(named: presetNameDraft)
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(String(localized: "Saves the current film, paper, diffusion, grain, and tone settings."))
+        }
+        .alert(
+            String(localized: "Rename Preset"),
+            isPresented: Binding(
+                get: { renamingPreset != nil },
+                set: { if !$0 { renamingPreset = nil } }
+            )
+        ) {
+            TextField(String(localized: "Preset Name"), text: $renamePresetDraft)
+            Button(String(localized: "Save")) {
+                if let target = renamingPreset {
+                    controller.renamePreset(target, to: renamePresetDraft)
+                }
+                renamingPreset = nil
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {
+                renamingPreset = nil
+            }
         }
         .onAppear { controller.start() }
     }
@@ -1792,25 +1840,42 @@ struct CameraMainView: View {
     // MARK: - 底部竖屏控制坞与右侧横屏控制栏
 
     private var filmSelectorDockButton: some View {
-        Button(action: {
+        let activePreset = controller.activePreset
+        let activeRebate = controller.activePhotoRebateStyle
+        let iconName: String = {
+            if activePreset != nil { return "star.fill" }
+            return currentFilm.isCinema ? "movieclapper" : "film"
+        }()
+        let titleText = activePreset?.name ?? currentFilm.shortName
+        let mediumLabel: String = {
+            if activePreset != nil {
+                return currentFilm.shortName
+            }
+            switch currentFilm.category {
+            case .blackAndWhite:
+                return String(format: NSLocalizedString("Grade %@", comment: ""), String(describing: SpectralCatalog.bwGrades[controller.params.bwGradeIndex]))
+            case .slidePositive:
+                return FilmCategory.slidePositive.displayName
+            case .colorNegative, .cinemaNegative:
+                return currentPaper.shortName
+            }
+        }()
+        let dockSubtitle = activeRebate == .none ? mediumLabel : "\(activeRebate.shortTag) · \(mediumLabel)"
+
+        return Button(action: {
             toggleDrawer(.filmLook)
         }) {
             HStack(spacing: 6) {
-                Image(systemName: "film")
+                Image(systemName: iconName)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(controller.activeDrawer == .filmLook ? .black : accent)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(currentFilm.shortName)
+                    Text(titleText)
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(controller.activeDrawer == .filmLook ? .black : .white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .allowsTightening(true)
-                    let mediumLabel = currentFilm.category == .blackAndWhite
-                        ? String(format: NSLocalizedString("Grade %@", comment: ""), String(describing: SpectralCatalog.bwGrades[controller.params.bwGradeIndex]))
-                        : currentPaper.shortName
-                    let activeRebate = controller.activePhotoRebateStyle
-                    let dockSubtitle = activeRebate == .none ? mediumLabel : "\(activeRebate.shortTag) · \(mediumLabel)"
                     Text(dockSubtitle)
                         .font(.system(size: 8.5, weight: .medium))
                         .foregroundColor(controller.activeDrawer == .filmLook ? .black.opacity(0.75) : .white.opacity(0.65))
@@ -2075,13 +2140,16 @@ struct CameraMainView: View {
                 Spacer()
             }
 
+            let landscapeActivePreset = controller.activePreset
+            let landscapeIcon = landscapeActivePreset != nil ? "star.fill" : (currentFilm.isCinema ? "movieclapper" : "film")
+            let landscapeTitle = landscapeActivePreset?.name ?? currentFilm.shortName
             Button(action: {
                 toggleDrawer(.filmLook)
             }) {
                 VStack(spacing: 2) {
-                    Image(systemName: "film")
+                    Image(systemName: landscapeIcon)
                         .font(.system(size: 14, weight: .bold))
-                    Text(currentFilm.shortName)
+                    Text(landscapeTitle)
                         .font(.system(size: 8.5, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -2184,7 +2252,7 @@ struct CameraMainView: View {
                 isAuto: controller.shutterDenom == 0,
                 autoButtonLabel: String(localized: "Auto"),
                 accent: accent,
-                onSelectIndex: { i in controller.shutterDenom = stops[i] },
+                onSelectIndex: { i in guard stops.indices.contains(i) else { return }; controller.shutterDenom = stops[i] },
                 onTapAuto: { controller.shutterDenom = 0 }
             )
 
@@ -2199,7 +2267,7 @@ struct CameraMainView: View {
                 isAuto: controller.isoValue == 0,
                 autoButtonLabel: String(localized: "Auto"),
                 accent: accent,
-                onSelectIndex: { i in controller.isoValue = stops[i] },
+                onSelectIndex: { i in guard stops.indices.contains(i) else { return }; controller.isoValue = stops[i] },
                 onTapAuto: { controller.isoValue = 0 }
             )
 
@@ -2222,7 +2290,7 @@ struct CameraMainView: View {
                     isAuto: controller.wbKelvin == 0,
                     autoButtonLabel: String(localized: "Auto"),
                     accent: accent,
-                    onSelectIndex: { i in controller.wbKelvin = Float(stops[i]) },
+                    onSelectIndex: { i in guard stops.indices.contains(i) else { return }; controller.wbKelvin = Float(stops[i]) },
                     onTapAuto: { controller.wbKelvin = 0 }
                 )
             }
@@ -2237,7 +2305,7 @@ struct CameraMainView: View {
                 isAuto: abs(controller.evBias) < 0.05,
                 autoButtonLabel: String(localized: "Reset"),
                 accent: accent,
-                onSelectIndex: { i in controller.evBias = evStops[i] },
+                onSelectIndex: { i in guard evStops.indices.contains(i) else { return }; controller.evBias = evStops[i] },
                 onTapAuto: { controller.evBias = 0.0 }
             )
 
@@ -2265,191 +2333,96 @@ struct CameraMainView: View {
         }
     }
 
-    // MARK: - 胶片、相纸、柔光镜、影调微调与胶片边框面板
+    // MARK: - 风格预设、胶片、相纸、柔光镜、影调微调与胶片边框面板
 
     private var filmAndDiffusionDrawer: some View {
         let showBorderTab = controller.isImportMode || controller.captureMode == .photo
+        let hasActivePreset = controller.activePreset != nil
+        let presetsTabSelected = controller.filmDrawerTab == .presets
+
         return VStack(spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                // 左侧独立星标按钮：一键切换个人风格预设（与页签分段栏等高对齐）
+                Button(action: {
+                    guard controller.filmDrawerTab != .presets else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    controller.filmDrawerTab = .presets
+                }) {
+                    Image(systemName: (presetsTabSelected || hasActivePreset) ? "star.fill" : "star")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(
+                            presetsTabSelected
+                                ? .black
+                                : (hasActivePreset ? accent : .white.opacity(0.84))
+                        )
+                        .frame(width: 30, height: 30)
+                        .background(
+                            presetsTabSelected ? accent : Color.white.opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                                .stroke(
+                                    !presetsTabSelected && hasActivePreset ? accent.opacity(0.65) : Color.clear,
+                                    lineWidth: 0.8
+                                )
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Presets"))
+
                 drawerSubTabPicker(showBorderTab: showBorderTab)
 
-                Button(String(localized: "Reset")) {
-                    UISelectionFeedbackGenerator().selectionChanged()
-                    if controller.filmSubTab == 3 {
-                        controller.filmRebateStyle = .none
-                        controller.filmRebateOrientation = .horizontal
-                        controller.customRebateImprint = ""
-                        controller.rebateFrameNumber = 1
-                    } else {
-                        var reset = controller.params
-                        reset.filmExposureEV = 0
-                        reset.printExposureEV = 0
-                        reset.magentaFilterShift = 0
-                        reset.yellowFilterShift = 0
-                        reset.halationAmount = 1
-                        reset.grainAmount = 1
-                        reset.diffusionFamily = .off
-                        reset.diffusionStrength = 0.5
-                        controller.params = reset
+                if !presetsTabSelected {
+                    Button(String(localized: "Reset")) {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.resetCurrentDrawerTab()
                     }
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(accent)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(accent)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
             }
 
-            if controller.filmSubTab == 0 {
-                Picker(String(localized: "Category"), selection: $controller.selectedCategory) {
-                    ForEach(FilmCategory.allCases, id: \.rawValue) { cat in
-                        Text(cat.displayName).tag(cat)
+            switch controller.filmDrawerTab {
+            case .presets:
+                LookPresetsTrayView(
+                    presetStore: controller.presetStore,
+                    activePresetId: controller.activePresetId,
+                    accent: accent,
+                    onTapSaveCurrent: {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        presetNameDraft = controller.presetStore.suggestedName(for: controller.params)
+                        showSavePresetAlert = true
+                    },
+                    onSelectPreset: { preset in
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.applyPreset(preset)
+                    },
+                    onOverwritePreset: { preset in
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.overwritePresetWithCurrentLook(preset)
+                    },
+                    onRenamePreset: { preset in
+                        renamePresetDraft = preset.name
+                        renamingPreset = preset
+                    },
+                    onDeletePreset: { preset in
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.deletePreset(preset)
                     }
+                )
+            case .filmPaper:
+                filmPaperTabContent
+            case .diffusionGrain:
+                diffusionGrainTabContent
+            case .tone:
+                toneAdjustmentsTabContent
+            case .rebate:
+                if showBorderTab {
+                    filmBorderTabContent
                 }
-                .pickerStyle(.segmented)
-                .onChange(of: controller.selectedCategory) { _, newCat in
-                    if let firstIdx = SpectralCatalog.films.firstIndex(where: { $0.category == newCat }) {
-                        controller.selectFilm(index: firstIdx)
-                    }
-                }
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(Array(SpectralCatalog.films.enumerated()), id: \.element.id) { idx, film in
-                            if film.category == controller.selectedCategory {
-                                let selected = controller.params.filmIndex == idx
-                                Button(action: {
-                                    UISelectionFeedbackGenerator().selectionChanged()
-                                    controller.selectFilm(index: idx)
-                                }) {
-                                    Text(film.shortName)
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(selected ? .black : .white)
-                                        .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                        .padding(.horizontal, 11)
-                                        .padding(.vertical, 6)
-                                        .background(selected ? accent : Color.white.opacity(0.12), in: Capsule())
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(height: 32)
-
-                if currentFilm.category != .blackAndWhite {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            Text(String(localized: "Print Paper"))
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.55))
-                                .padding(.trailing, 2)
-                            ForEach(Array(SpectralCatalog.papers.enumerated()), id: \.element.id) { idx, paper in
-                                if idx != 2 {
-                                    let selected = controller.params.paperIndex == idx
-                                    Button(action: {
-                                        UISelectionFeedbackGenerator().selectionChanged()
-                                        controller.params.paperIndex = idx
-                                    }) {
-                                        Text(paper.shortName)
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                            .foregroundColor(selected ? accent : .white.opacity(0.8))
-                                            .lineLimit(1)
-                                            .fixedSize(horizontal: true, vertical: false)
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 4.5)
-                                            .background(selected ? accent.opacity(0.18) : Color.white.opacity(0.08), in: Capsule())
-                                            .overlay(
-                                                Capsule()
-                                                    .stroke(selected ? accent.opacity(0.6) : Color.clear, lineWidth: 0.7)
-                                            )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .frame(height: 30)
-                } else {
-                    HStack(spacing: 6) {
-                        Text(String(localized: "Contrast Grade"))
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.55))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.78)
-                            .allowsTightening(true)
-                        Picker(String(localized: "Contrast Grade"), selection: $controller.params.bwGradeIndex) {
-                            ForEach(0..<SpectralCatalog.bwGrades.count, id: \.self) { g in
-                                Text(SpectralCatalog.bwGrades[g]).tag(g)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    .frame(height: 30)
-                }
-            } else if controller.filmSubTab == 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(DiffusionFilterFamily.allCases, id: \.rawValue) { fam in
-                            let sel = controller.params.diffusionFamily == fam
-                            Button(action: {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                controller.params.diffusionFamily = fam
-                            }) {
-                                Text(fam.displayName)
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(sel ? .black : .white)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5.5)
-                                    .background(sel ? accent : Color.white.opacity(0.12), in: Capsule())
-                            }
-                        }
-                    }
-                }
-                .frame(height: 32)
-
-                if controller.params.diffusionFamily != .off {
-                    HStack(spacing: 6) {
-                        Text(String(localized: "Diffusion Strength"))
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.white.opacity(0.75))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                            .allowsTightening(true)
-                        ForEach([(Float(0.125), "1/8"), (Float(0.25), "1/4"), (Float(0.5), "1/2"), (Float(1.0), "1"), (Float(2.0), "2")], id: \.1) { val, lbl in
-                            let sel = abs(controller.params.diffusionStrength - val) < 0.05
-                            Button(lbl) {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                controller.params.diffusionStrength = val
-                            }
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundColor(sel ? .black : .white)
-                            .lineLimit(1)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(sel ? accent : Color.white.opacity(0.1), in: Capsule())
-                        }
-                        Spacer()
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    miniSlider(String(localized: "Halation"), value: $controller.params.halationAmount, range: 0...2, fmt: "%.1f")
-                    miniSlider(String(localized: "Film Grain"), value: $controller.params.grainAmount, range: 0...2, fmt: "%.1f")
-                }
-            } else if controller.filmSubTab == 2 {
-                HStack(spacing: 12) {
-                    miniSlider(String(localized: "Film Exposure"), value: $controller.params.filmExposureEV, range: -2.5...2.5, fmt: "%+.1f")
-                    miniSlider(String(localized: "Print Exposure"), value: $controller.params.printExposureEV, range: -1.5...1.5, fmt: "%+.1f")
-                }
-                if currentFilm.category == .colorNegative {
-                    HStack(spacing: 12) {
-                        miniSlider(String(localized: "Print Warmth Y"), value: $controller.params.yellowFilterShift, range: -25...25, fmt: "%+.0f")
-                        miniSlider(String(localized: "Print Tint M"), value: $controller.params.magentaFilterShift, range: -25...25, fmt: "%+.0f")
-                    }
-                }
-            } else if showBorderTab {
-                filmBorderTabContent
             }
         }
         .padding(10)
@@ -2461,34 +2434,268 @@ struct CameraMainView: View {
         )
     }
 
+    @ViewBuilder
+    private var filmPaperTabContent: some View {
+        filmCategorySegmentedBar
+
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(SpectralCatalog.films.enumerated()), id: \.element.id) { idx, film in
+                        if film.category == controller.selectedCategory {
+                            let selected = controller.params.filmIndex == idx
+                            Button(action: {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                controller.selectFilm(index: idx)
+                            }) {
+                                HStack(spacing: 4) {
+                                    if film.isCinema {
+                                        Image(systemName: "movieclapper")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                    }
+                                    Text(film.shortName)
+                                        .font(.system(size: 11, weight: .bold))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .foregroundColor(selected ? .black : .white)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(selected ? accent : Color.white.opacity(0.12), in: Capsule())
+                            }
+                            .id(film.id)
+                        }
+                    }
+                }
+            }
+            .frame(height: 32)
+            .onAppear {
+                proxy.scrollTo(currentFilm.id, anchor: .center)
+            }
+            .onChange(of: controller.params.filmIndex) { _, _ in
+                withAnimation(.easeOut(duration: 0.18)) {
+                    proxy.scrollTo(currentFilm.id, anchor: .center)
+                }
+            }
+        }
+
+        if currentFilm.category.supportsPrintPaper {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text(String(localized: "Print Paper"))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.55))
+                            .padding(.trailing, 2)
+
+                        ForEach(SpectralCatalog.colorStillPapers, id: \.item.id) { entry in
+                            paperSelectionChip(index: entry.index, paper: entry.item)
+                        }
+
+                        Rectangle()
+                            .fill(Color.white.opacity(0.22))
+                            .frame(width: 1, height: 14)
+                            .padding(.horizontal, 2)
+
+                        ForEach(SpectralCatalog.colorCinePapers, id: \.item.id) { entry in
+                            paperSelectionChip(index: entry.index, paper: entry.item)
+                        }
+                    }
+                }
+                .frame(height: 30)
+                .onAppear {
+                    proxy.scrollTo(currentPaper.id, anchor: .center)
+                }
+                .onChange(of: controller.params.paperIndex) { _, _ in
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(currentPaper.id, anchor: .center)
+                    }
+                }
+            }
+        } else if currentFilm.category == .blackAndWhite {
+            HStack(spacing: 6) {
+                Text(String(localized: "Contrast Grade"))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.55))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .allowsTightening(true)
+                Picker(String(localized: "Contrast Grade"), selection: $controller.params.bwGradeIndex) {
+                    ForEach(0..<SpectralCatalog.bwGrades.count, id: \.self) { g in
+                        Text(SpectralCatalog.bwGrades[g]).tag(g)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            .frame(height: 30)
+        }
+    }
+
+    @ViewBuilder
+    private var diffusionGrainTabContent: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(DiffusionFilterFamily.allCases, id: \.rawValue) { fam in
+                    let sel = controller.params.diffusionFamily == fam
+                    Button(action: {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.params.diffusionFamily = fam
+                    }) {
+                        Text(fam.displayName)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(sel ? .black : .white)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5.5)
+                            .background(sel ? accent : Color.white.opacity(0.12), in: Capsule())
+                    }
+                }
+            }
+        }
+        .frame(height: 32)
+
+        if controller.params.diffusionFamily != .off {
+            HStack(spacing: 6) {
+                Text(String(localized: "Diffusion Strength"))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(.white.opacity(0.75))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .allowsTightening(true)
+                ForEach([(Float(0.125), "1/8"), (Float(0.25), "1/4"), (Float(0.5), "1/2"), (Float(1.0), "1"), (Float(2.0), "2")], id: \.1) { val, lbl in
+                    let sel = abs(controller.params.diffusionStrength - val) < 0.05
+                    Button(lbl) {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        controller.params.diffusionStrength = val
+                    }
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundColor(sel ? .black : .white)
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(sel ? accent : Color.white.opacity(0.1), in: Capsule())
+                }
+                Spacer()
+            }
+        }
+
+        HStack(spacing: 12) {
+            miniSlider(String(localized: "Halation"), value: $controller.params.halationAmount, range: 0...2, fmt: "%.1f")
+            miniSlider(String(localized: "Film Grain"), value: $controller.params.grainAmount, range: 0...2, fmt: "%.1f")
+        }
+    }
+
+    @ViewBuilder
+    private var toneAdjustmentsTabContent: some View {
+        HStack(spacing: 12) {
+            miniSlider(String(localized: "Film Exposure"), value: $controller.params.filmExposureEV, range: -2.5...2.5, fmt: "%+.1f")
+            miniSlider(String(localized: "Print Exposure"), value: $controller.params.printExposureEV, range: -1.5...1.5, fmt: "%+.1f")
+        }
+        if currentFilm.category.supportsColorPrintFilters {
+            HStack(spacing: 12) {
+                miniSlider(String(localized: "Print Warmth Y"), value: $controller.params.yellowFilterShift, range: -25...25, fmt: "%+.0f")
+                miniSlider(String(localized: "Print Tint M"), value: $controller.params.magentaFilterShift, range: -25...25, fmt: "%+.0f")
+            }
+        }
+    }
+
+    private var filmCategorySegmentedBar: some View {
+        ProportionalSegmentedLayout(spacing: 2) {
+            ForEach(FilmCategory.allCases, id: \.rawValue) { cat in
+                let selected = controller.selectedCategory == cat
+                Button(action: {
+                    guard controller.selectedCategory != cat else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    controller.selectedCategory = cat
+                    if currentFilm.category != cat,
+                       let firstIdx = SpectralCatalog.films.firstIndex(where: { $0.category == cat }) {
+                        controller.selectFilm(index: firstIdx)
+                    }
+                }) {
+                    HStack(spacing: 3) {
+                        if cat.isCinema {
+                            Image(systemName: "movieclapper")
+                                .font(.system(size: 8.5, weight: .bold))
+                        }
+                        Text(cat.displayName)
+                            .font(.system(size: 10.5, weight: selected ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                            .allowsTightening(true)
+                    }
+                    .foregroundColor(selected ? .white : .white.opacity(0.66))
+                    .padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
+                    .background(
+                        selected ? Color.white.opacity(0.22) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+    }
+
+    private func paperSelectionChip(index: Int, paper: PrintMediumItem) -> some View {
+        let selected = controller.params.paperIndex == index
+        return Button(action: {
+            UISelectionFeedbackGenerator().selectionChanged()
+            controller.params.paperIndex = index
+        }) {
+            HStack(spacing: 3.5) {
+                if paper.isCine {
+                    Image(systemName: "movieclapper")
+                        .font(.system(size: 8.5, weight: .bold))
+                }
+                Text(paper.shortName)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundColor(selected ? accent : .white.opacity(0.8))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(selected ? accent.opacity(0.18) : Color.white.opacity(0.08), in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(selected ? accent.opacity(0.6) : Color.clear, lineWidth: 0.7)
+            )
+        }
+        .id(paper.id)
+    }
+
     private func drawerSubTabPicker(showBorderTab: Bool) -> some View {
-        let items: [(Int, String)] = showBorderTab
+        let items: [(FilmDrawerTab, String)] = showBorderTab
             ? [
-                (0, String(localized: "Film & Print Paper")),
-                (1, String(localized: "Diffusion & Grain")),
-                (2, String(localized: "Tone Adjustments")),
-                (3, String(localized: "Film Rebate"))
+                (.filmPaper, String(localized: "Film & Print Paper")),
+                (.diffusionGrain, String(localized: "Diffusion & Grain")),
+                (.tone, String(localized: "Tone Adjustments")),
+                (.rebate, String(localized: "Film Rebate"))
             ]
             : [
-                (0, String(localized: "Film & Print Paper")),
-                (1, String(localized: "Diffusion & Grain")),
-                (2, String(localized: "Tone Adjustments"))
+                (.filmPaper, String(localized: "Film & Print Paper")),
+                (.diffusionGrain, String(localized: "Diffusion & Grain")),
+                (.tone, String(localized: "Tone Adjustments"))
             ]
-        return HStack(spacing: 2) {
-            ForEach(items, id: \.0) { tag, title in
-                let selected = controller.filmSubTab == tag
+        return ProportionalSegmentedLayout(spacing: 2) {
+            ForEach(items, id: \.0.rawValue) { tab, title in
+                let selected = controller.filmDrawerTab == tab
                 Button(action: {
-                    guard controller.filmSubTab != tag else { return }
+                    guard controller.filmDrawerTab != tab else { return }
                     UISelectionFeedbackGenerator().selectionChanged()
-                    controller.filmSubTab = tag
+                    controller.filmDrawerTab = tab
                 }) {
                     Text(title)
-                        .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                        .font(.system(size: 10.8, weight: selected ? .semibold : .medium))
                         .foregroundColor(selected ? .white : .white.opacity(0.66))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.68)
+                        .minimumScaleFactor(0.72)
                         .allowsTightening(true)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 5)
                         .frame(maxWidth: .infinity)
                         .frame(height: 26)
                         .background(
@@ -2688,10 +2895,184 @@ private struct FocusReticleShape: Shape {
 }
 
 
+private struct LookPresetsTrayView: View {
+    @ObservedObject var presetStore: LookPresetStore
+    let activePresetId: UUID?
+    let accent: Color
+    let onTapSaveCurrent: () -> Void
+    let onSelectPreset: (FilmLookPreset) -> Void
+    let onOverwritePreset: (FilmLookPreset) -> Void
+    let onRenamePreset: (FilmLookPreset) -> Void
+    let onDeletePreset: (FilmLookPreset) -> Void
+
+    var body: some View {
+        if presetStore.presets.isEmpty {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2.5) {
+                    Text(String(localized: "No Saved Presets"))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(String(localized: "Save your current film, paper, and adjustments for quick switching."))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white.opacity(0.62))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Button(action: onTapSaveCurrent) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(String(localized: "Save Preset"))
+                            .font(.system(size: 11, weight: .bold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 2)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    Button(action: onTapSaveCurrent) {
+                        VStack(spacing: 3) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(String(localized: "Save"))
+                                .font(.system(size: 10, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .foregroundColor(accent)
+                        .padding(.horizontal, 12)
+                        .frame(minWidth: 62, minHeight: 50, maxHeight: 50)
+                        .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(accent.opacity(0.60), style: StrokeStyle(lineWidth: 1.0, dash: [4, 3]))
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    ForEach(presetStore.presets) { preset in
+                        let selected = activePresetId == preset.id
+                        Button(action: {
+                            onSelectPreset(preset)
+                        }) {
+                            VStack(alignment: .leading, spacing: 2.5) {
+                                HStack(spacing: 4) {
+                                    if preset.isCinema {
+                                        Image(systemName: "movieclapper")
+                                            .font(.system(size: 9, weight: .bold))
+                                    }
+                                    Text(preset.name)
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .lineLimit(1)
+                                }
+                                .foregroundColor(selected ? .black : .white)
+
+                                HStack(spacing: 4) {
+                                    Text(preset.look.compactSummary)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .lineLimit(1)
+                                    if preset.look.hasToneOrOpticsTweaks {
+                                        Image(systemName: "slider.horizontal.3")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                    }
+                                }
+                                .foregroundColor(selected ? .black.opacity(0.72) : .white.opacity(0.64))
+                            }
+                            .padding(.horizontal, 11)
+                            .frame(minWidth: 108, minHeight: 50, maxHeight: 50, alignment: .leading)
+                            .frame(maxWidth: 210, alignment: .leading)
+                            .background(
+                                selected ? accent : Color.white.opacity(0.10),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(selected ? Color.clear : Color.white.opacity(0.12), lineWidth: 0.6)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button {
+                                onOverwritePreset(preset)
+                            } label: {
+                                Label(String(localized: "Update with Current Look"), systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            Button {
+                                onRenamePreset(preset)
+                            } label: {
+                                Label(String(localized: "Rename"), systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
+                                onDeletePreset(preset)
+                            } label: {
+                                Label(String(localized: "Delete"), systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(height: 54)
+        }
+    }
+}
+
+/// 按每个分段内容的自然宽度均分剩余留白，避免短文案浪费空间、长文案被截断
+private struct ProportionalSegmentedLayout: Layout {
+    var spacing: CGFloat = 2
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 26
+        let idealTotal = subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +)
+            + spacing * CGFloat(max(subviews.count - 1, 0))
+        let width = proposal.width ?? idealTotal
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let totalSpacing = spacing * CGFloat(max(subviews.count - 1, 0))
+        let availW = max(bounds.width - totalSpacing, 1)
+        let idealWidths = subviews.map { max($0.sizeThatFits(.unspecified).width, 24) }
+        let sumIdeal = idealWidths.reduce(0, +)
+
+        let widths: [CGFloat]
+        if sumIdeal <= availW {
+            let extraPerItem = (availW - sumIdeal) / CGFloat(subviews.count)
+            widths = idealWidths.map { $0 + extraPerItem }
+        } else {
+            let scale = availW / max(sumIdeal, 1)
+            widths = idealWidths.map { $0 * scale }
+        }
+
+        var x = bounds.minX
+        for (idx, subview) in subviews.enumerated() {
+            let w = widths[idx]
+            subview.place(
+                at: CGPoint(x: x, y: bounds.midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(width: w, height: bounds.height)
+            )
+            x += w + spacing
+        }
+    }
+}
+
 private extension FilmCategory {
     var displayName: String {
         switch self {
         case .colorNegative: return String(localized: "Color Negative")
+        case .cinemaNegative: return String(localized: "Cinema Negative")
         case .slidePositive: return String(localized: "Color Slide")
         case .blackAndWhite: return String(localized: "Black & White Negative")
         }

@@ -115,6 +115,7 @@
 "Shutter Speed" = "Obturador";
 "Standard" = "Estándar";
 "Stop recording before switching cameras." = "Detén la grabación para cambiar de cámara.";
+"Stop recording before using manual ISO or shutter." = "Detén la grabación para usar exposición manual.";
 "Switched to %@ export settings" = "Exportación cambiada a «%@»";
 "This camera does not support photo capture." = "Esta lente no admite captura de fotos.";
 "This camera does not support this RAW format." = "Esta lente no admite este formato RAW.";
@@ -165,3 +166,25 @@
 "135 Sprocket & 120 Film Borders" = "Bordes de película 135 y 120";
 "Live viewfinder framing, photo capture, and imported RAW prints." = "Encuadre en vivo, captura de fotos y revelado RAW importado.";
 "All paid feature source code is free on %@. On a tight budget, build from source — or purchase directly to support the open-source developer." = "El código fuente de las funciones Pro es libre en %@. Con presupuesto ajustado, puedes compilarlo tú mismo; o compra directamente para apoyar al desarrollador open source.";
+"Previous Crash Detected" = "Se detectó un cierre inesperado";
+"Share Report" = "Compartir informe";
+"Not Now" = "Ahora no";
+"Share an anonymous diagnostic report to help fix this issue. It includes device model, camera settings, and crash log only—no photos or personal data." = "Comparte un informe de diagnóstico anónimo para ayudar a corregir este fallo. Solo incluye el modelo del dispositivo, ajustes de cámara y registro del error, sin fotos ni datos personales.";
+
+"Cinema Negative" = "Cine";
+"Presets" = "Preajustes";
+"Save Look Preset" = "Guardar preajuste";
+"Preset Name" = "Nombre del preajuste";
+"Save" = "Guardar";
+"Cancel" = "Cancelar";
+"Saves the current film, paper, diffusion, grain, and tone settings." = "Guarda la película, el papel, la difusión, el grano y el tono actuales.";
+"Rename Preset" = "Renombrar preajuste";
+"No Saved Presets" = "Sin preajustes guardados";
+"Save your current film, paper, and adjustments for quick switching." = "Guarda tu película, papel y ajustes actuales para cambiar rápido.";
+"Save Preset" = "Guardar";
+"Update with Current Look" = "Actualizar con el ajuste actual";
+"Rename" = "Renombrar";
+"Delete" = "Eliminar";
+"Saved preset \"%@\"" = "Preajuste «%@» guardado";
+"Updated preset \"%@\"" = "Preajuste «%@» actualizado";
+"Deleted preset \"%@\"" = "Preajuste «%@» eliminado";

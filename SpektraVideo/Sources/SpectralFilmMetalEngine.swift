@@ -92,7 +92,7 @@ struct SpectralFilmParameters: Equatable {
     var filmIndex: Int = 0                                 // 默认 Kodak Portra 160
     var paperIndex: Int = 0                                // 默认 Kodak Portra Endura
     var bwGradeIndex: Int = 3                              // 默认 Ilford Multigrade 2 号反差
-    var upsamplingMode: Int = 0                            // 0 = Arctic 2026 Beta 04, 1 = Hanatos 2025
+    var upsamplingMode: Int = 1                            // 0 = Arctic 2026 Beta 04, 1 = Hanatos 2025（含各胶片 UV/IR 适应窗）
     var filmExposureEV: Float = 0.0                        // -2.5 ... +2.5 EV
     var printExposureEV: Float = 0.0                       // -1.5 ... +1.5 EV
     var magentaFilterShift: Float = 0.0                    // -25.0 ... +25.0 CC
@@ -104,8 +104,14 @@ struct SpectralFilmParameters: Equatable {
     var splitCompareRatio: Float = 0.0                     // 0.0 关闭分屏，0.5 左右分屏对比
 }
 
+enum CameraTransferCurve: Int32, Equatable {
+    case sRGB = 0
+    case appleLog = 1
+    case ituR709 = 2
+}
+
 struct FrameColorMetadata: Equatable {
-    var isAppleLog: Bool
+    var transferCurve: CameraTransferCurve
     var isBT2020: Bool
     var inputColorSpaceName: String
 }
@@ -130,8 +136,8 @@ private struct SpkFrameUniformsSwift {
 private struct EngineUniforms {
     var sourceMode: Int32
     var outputGamut: Int32
-    var preserveExtendedHDR: Int32
-    var reserved: Int32 = 0
+    var reserved0: Int32 = 0
+    var reserved1: Int32 = 0
 }
 
 final class SpectralFilmMetalEngine {
@@ -285,6 +291,40 @@ final class SpectralFilmMetalEngine {
         self.cam16CmaxBuffer = cmaxBuf
         self.pass2UniformsBuffer = p2Buf
         self.printLutTex = pLutTex
+
+        CrashDiagnosticsManager.shared.updateState("metalGPU", value: dev.name)
+        CrashDiagnosticsManager.shared.updateState(
+            "metalMaxThreads",
+            value: "bake=\(pBake.maxTotalThreadsPerThreadgroup) dev=\(p2.maxTotalThreadsPerThreadgroup) still=\(pStillDevelop.maxTotalThreadsPerThreadgroup)"
+        )
+    }
+
+    private func safeThreadgroup3D(for pipeline: MTLComputePipelineState) -> MTLSize {
+        let limit = max(pipeline.maxTotalThreadsPerThreadgroup, 1)
+        if limit >= 512 { return MTLSize(width: 8, height: 8, depth: 8) }
+        if limit >= 256 { return MTLSize(width: 8, height: 8, depth: 4) }
+        if limit >= 64  { return MTLSize(width: 4, height: 4, depth: 4) }
+        if limit >= 16  { return MTLSize(width: 4, height: 4, depth: 1) }
+        return MTLSize(width: 1, height: 1, depth: 1)
+    }
+
+    private func safeThreadgroup2D(for pipeline: MTLComputePipelineState) -> MTLSize {
+        let limit = max(pipeline.maxTotalThreadsPerThreadgroup, 1)
+        var w = min(16, max(pipeline.threadExecutionWidth, 1))
+        if w > limit { w = limit }
+        var h = min(16, max(limit / max(w, 1), 1))
+        while w * h > limit && h > 1 {
+            h /= 2
+        }
+        return MTLSize(width: max(w, 1), height: max(h, 1), depth: 1)
+    }
+
+    private func writePass1Matrix(into pass1Params: inout [Float], whiteBalanceGains: SIMD3<Float>) {
+        for row in 0..<3 {
+            pass1Params[row * 3 + 0] = cachedTcBMatrix[row * 3 + 0] * whiteBalanceGains.x
+            pass1Params[row * 3 + 1] = cachedTcBMatrix[row * 3 + 1] * whiteBalanceGains.y
+            pass1Params[row * 3 + 2] = cachedTcBMatrix[row * 3 + 2] * whiteBalanceGains.z
+        }
     }
 
     deinit {
@@ -420,7 +460,7 @@ final class SpectralFilmMetalEngine {
         inputCIImage: CIImage,
         params: SpectralFilmParameters,
         outputDisplayP3: Bool,
-        preserveHDR: Bool
+        whiteBalanceGains: SIMD3<Float> = SIMD3<Float>(1.0, 1.0, 1.0)
     ) -> CIImage? {
         let image = inputCIImage.transformed(by: CGAffineTransform(
             translationX: -inputCIImage.extent.minX,
@@ -455,21 +495,24 @@ final class SpectralFilmMetalEngine {
 
         if needsPrintLutBake {
             guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return nil }
+            let bakeTG = safeThreadgroup3D(for: bakePrintLutPipeline)
+            let bakeGrid = MTLSize(
+                width: (printLutTex.width + bakeTG.width - 1) / bakeTG.width,
+                height: (printLutTex.height + bakeTG.height - 1) / bakeTG.height,
+                depth: (printLutTex.depth + bakeTG.depth - 1) / bakeTG.depth
+            )
             encoder.setComputePipelineState(bakePrintLutPipeline)
             encoder.setTexture(printLutTex, index: 0)
             encoder.setBuffer(pass2UniformsBuffer, offset: 0, index: 0)
             encoder.setBuffer(cam16CmaxBuffer, offset: 0, index: 1)
             encoder.setBytes(&cachedCmyBounds, length: 6 * 4, index: 2)
-            encoder.dispatchThreadgroups(
-                MTLSize(width: 8, height: 8, depth: 8),
-                threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 8)
-            )
+            encoder.dispatchThreadgroups(bakeGrid, threadsPerThreadgroup: bakeTG)
             encoder.endEncoding()
             needsPrintLutBake = false
         }
 
         var pass1Params = [Float](repeating: 0, count: 16)
-        for i in 0..<9 { pass1Params[i] = cachedTcBMatrix[i] }
+        writePass1Matrix(into: &pass1Params, whiteBalanceGains: whiteBalanceGains)
         pass1Params[9] = pow(2.0, params.filmExposureEV)
         pass1Params[10] = 2.0
         pass1Params[15] = Float(cachedTcLutSide)
@@ -498,10 +541,10 @@ final class SpectralFilmMetalEngine {
         )
         var engineUniforms = EngineUniforms(
             sourceMode: 2,
-            outputGamut: outputDisplayP3 ? 1 : 0,
-            preserveExtendedHDR: preserveHDR ? 1 : 0
+            outputGamut: outputDisplayP3 ? 1 : 0
         )
-        let threadgroup = MTLSize(width: 16, height: 16, depth: 1)
+        let quarterTG = safeThreadgroup2D(for: stillQuarterExposurePipeline)
+        let stillTG = safeThreadgroup2D(for: stillDevelopPrintPipeline)
 
         if params.halationAmount > 0.001 || diffusion > 0.001 {
             guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return nil }
@@ -512,8 +555,12 @@ final class SpectralFilmMetalEngine {
             encoder.setTexture(quarter, index: 3)
             encoder.setBytes(&pass1Params, length: pass1Params.count * 4, index: 0)
             encoder.dispatchThreadgroups(
-                MTLSize(width: (quarter.width + 15) / 16, height: (quarter.height + 15) / 16, depth: 1),
-                threadsPerThreadgroup: threadgroup
+                MTLSize(
+                    width: (quarter.width + quarterTG.width - 1) / quarterTG.width,
+                    height: (quarter.height + quarterTG.height - 1) / quarterTG.height,
+                    depth: 1
+                ),
+                threadsPerThreadgroup: quarterTG
             )
             encoder.endEncoding()
 
@@ -545,8 +592,12 @@ final class SpectralFilmMetalEngine {
         encoder.setBytes(&frameUniforms, length: MemoryLayout<SpkFrameUniformsSwift>.stride, index: 2)
         encoder.setBytes(&engineUniforms, length: MemoryLayout<EngineUniforms>.stride, index: 3)
         encoder.dispatchThreadgroups(
-            MTLSize(width: (width + 15) / 16, height: (height + 15) / 16, depth: 1),
-            threadsPerThreadgroup: threadgroup
+            MTLSize(
+                width: (width + stillTG.width - 1) / stillTG.width,
+                height: (height + stillTG.height - 1) / stillTG.height,
+                depth: 1
+            ),
+            threadsPerThreadgroup: stillTG
         )
         encoder.endEncoding()
         commandBuffer.commit()
@@ -699,15 +750,18 @@ final class SpectralFilmMetalEngine {
 
         if needsPrintLutBake {
             if let bakeEnc = cmdBuf.makeComputeCommandEncoder() {
+                let bakeTG = safeThreadgroup3D(for: bakePrintLutPipeline)
+                let bakeGrid = MTLSize(
+                    width: (printLutTex.width + bakeTG.width - 1) / bakeTG.width,
+                    height: (printLutTex.height + bakeTG.height - 1) / bakeTG.height,
+                    depth: (printLutTex.depth + bakeTG.depth - 1) / bakeTG.depth
+                )
                 bakeEnc.setComputePipelineState(bakePrintLutPipeline)
                 bakeEnc.setTexture(printLutTex, index: 0)
                 bakeEnc.setBuffer(pass2UniformsBuffer, offset: 0, index: 0)
                 bakeEnc.setBuffer(cam16CmaxBuffer, offset: 0, index: 1)
                 bakeEnc.setBytes(&cachedCmyBounds, length: 6 * 4, index: 2)
-                bakeEnc.dispatchThreadgroups(
-                    MTLSize(width: 8, height: 8, depth: 8),
-                    threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 8)
-                )
+                bakeEnc.dispatchThreadgroups(bakeGrid, threadsPerThreadgroup: bakeTG)
                 bakeEnc.endEncoding()
             }
             needsPrintLutBake = false
@@ -743,10 +797,10 @@ final class SpectralFilmMetalEngine {
         )
         var engineUniforms = EngineUniforms(
             sourceMode: 3,
-            outputGamut: 1,
-            preserveExtendedHDR: 0
+            outputGamut: 1
         )
-        let threadgroup = MTLSize(width: 16, height: 16, depth: 1)
+        let quarterTG = safeThreadgroup2D(for: stillQuarterExposurePipeline)
+        let stillTG = safeThreadgroup2D(for: stillDevelopPrintPipeline)
 
         if params.halationAmount > 0.001 || diffusion > 0.001 {
             if let encQ = cmdBuf.makeComputeCommandEncoder() {
@@ -757,8 +811,12 @@ final class SpectralFilmMetalEngine {
                 encQ.setTexture(quarter, index: 3)
                 encQ.setBytes(&pass1Params, length: pass1Params.count * 4, index: 0)
                 encQ.dispatchThreadgroups(
-                    MTLSize(width: (quarter.width + 15) / 16, height: (quarter.height + 15) / 16, depth: 1),
-                    threadsPerThreadgroup: threadgroup
+                    MTLSize(
+                        width: (quarter.width + quarterTG.width - 1) / quarterTG.width,
+                        height: (quarter.height + quarterTG.height - 1) / quarterTG.height,
+                        depth: 1
+                    ),
+                    threadsPerThreadgroup: quarterTG
                 )
                 encQ.endEncoding()
             }
@@ -791,8 +849,12 @@ final class SpectralFilmMetalEngine {
             encMain.setBytes(&frameUniforms, length: MemoryLayout<SpkFrameUniformsSwift>.stride, index: 2)
             encMain.setBytes(&engineUniforms, length: MemoryLayout<EngineUniforms>.stride, index: 3)
             encMain.dispatchThreadgroups(
-                MTLSize(width: (width + 15) / 16, height: (height + 15) / 16, depth: 1),
-                threadsPerThreadgroup: threadgroup
+                MTLSize(
+                    width: (width + stillTG.width - 1) / stillTG.width,
+                    height: (height + stillTG.height - 1) / stillTG.height,
+                    depth: 1
+                ),
+                threadsPerThreadgroup: stillTG
             )
             encMain.endEncoding()
         }
@@ -808,6 +870,7 @@ final class SpectralFilmMetalEngine {
         sampleBuffer: CVPixelBuffer,
         colorMeta: FrameColorMetadata,
         params: SpectralFilmParameters,
+        whiteBalanceGains: SIMD3<Float> = SIMD3<Float>(1.0, 1.0, 1.0),
         recordingDestinationBuffer: CVPixelBuffer?,
         completion: @escaping (MTLTexture?, Double) -> Void
     ) {
@@ -902,9 +965,9 @@ final class SpectralFilmMetalEngine {
         )
 
         var pass1Params = [Float](repeating: 0.0, count: 16)
-        for i in 0..<9 { pass1Params[i] = cachedTcBMatrix[i] }
+        writePass1Matrix(into: &pass1Params, whiteBalanceGains: whiteBalanceGains)
         pass1Params[9] = pow(2.0, params.filmExposureEV)
-        pass1Params[10] = colorMeta.isAppleLog ? 1.0 : 0.0
+        pass1Params[10] = Float(colorMeta.transferCurve.rawValue)
         pass1Params[11] = isBiPlanar ? 1.0 : 0.0
         pass1Params[12] = isFullRange ? 1.0 : 0.0
         pass1Params[13] = is10Bit ? 1.0 : 0.0
@@ -947,26 +1010,30 @@ final class SpectralFilmMetalEngine {
 
         if needsPrintLutBake {
             if let bakeEnc = cmdBuf.makeComputeCommandEncoder() {
+                let bakeTG = safeThreadgroup3D(for: bakePrintLutPipeline)
+                let bakeGrid = MTLSize(
+                    width: (printLutTex.width + bakeTG.width - 1) / bakeTG.width,
+                    height: (printLutTex.height + bakeTG.height - 1) / bakeTG.height,
+                    depth: (printLutTex.depth + bakeTG.depth - 1) / bakeTG.depth
+                )
                 bakeEnc.setComputePipelineState(bakePrintLutPipeline)
                 bakeEnc.setTexture(printLutTex, index: 0)
                 bakeEnc.setBuffer(pass2UniformsBuffer, offset: 0, index: 0)
                 bakeEnc.setBuffer(cam16CmaxBuffer, offset: 0, index: 1)
                 bakeEnc.setBytes(&cachedCmyBounds, length: 6 * 4, index: 2)
-                bakeEnc.dispatchThreadgroups(
-                    MTLSize(width: 8, height: 8, depth: 8),
-                    threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 8)
-                )
+                bakeEnc.dispatchThreadgroups(bakeGrid, threadsPerThreadgroup: bakeTG)
                 bakeEnc.endEncoding()
             }
             needsPrintLutBake = false
         }
 
-        let tgSize = MTLSize(width: 16, height: 16, depth: 1)
+        let quarterTG = safeThreadgroup2D(for: quarterExposurePipeline)
+        let mainTG = safeThreadgroup2D(for: developPrintPipeline)
 
         if diffPs > 0.001 || params.halationAmount > 0.001 {
             let qGrid = MTLSize(
-                width: (qExpTex.width + 15) / 16,
-                height: (qExpTex.height + 15) / 16,
+                width: (qExpTex.width + quarterTG.width - 1) / quarterTG.width,
+                height: (qExpTex.height + quarterTG.height - 1) / quarterTG.height,
                 depth: 1
             )
             if let encQ = cmdBuf.makeComputeCommandEncoder() {
@@ -976,7 +1043,7 @@ final class SpectralFilmMetalEngine {
                 encQ.setTexture(tcLutTex, index: 2)
                 encQ.setTexture(qExpTex, index: 3)
                 encQ.setBytes(&pass1Params, length: pass1Params.count * 4, index: 0)
-                encQ.dispatchThreadgroups(qGrid, threadsPerThreadgroup: tgSize)
+                encQ.dispatchThreadgroups(qGrid, threadsPerThreadgroup: quarterTG)
                 encQ.endEncoding()
             }
 
@@ -999,8 +1066,8 @@ final class SpectralFilmMetalEngine {
         }
 
         let mainGrid = MTLSize(
-            width: (width + 15) / 16,
-            height: (height + 15) / 16,
+            width: (width + mainTG.width - 1) / mainTG.width,
+            height: (height + mainTG.height - 1) / mainTG.height,
             depth: 1
         )
         if let encMain = cmdBuf.makeComputeCommandEncoder() {
@@ -1016,7 +1083,7 @@ final class SpectralFilmMetalEngine {
             encMain.setBytes(&pass1Params, length: pass1Params.count * 4, index: 0)
             encMain.setBuffer(pass2UniformsBuffer, offset: 0, index: 1)
             encMain.setBytes(&frameUniforms, length: MemoryLayout<SpkFrameUniformsSwift>.stride, index: 2)
-            encMain.dispatchThreadgroups(mainGrid, threadsPerThreadgroup: tgSize)
+            encMain.dispatchThreadgroups(mainGrid, threadsPerThreadgroup: mainTG)
             encMain.endEncoding()
         }
 

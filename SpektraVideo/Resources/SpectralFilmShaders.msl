@@ -32,6 +32,13 @@ inline float cctf_decode_srgb(float v) {
     return (0.040449936f >= v) ? (v / 12.92f) : spow((v + 0.055f) / 1.055f, 2.4f);
 }
 
+// Apple CoreVideo / ColorSync ITU_R_709_2 传递曲线（P3_D65 实时视频预览默认曲线）
+inline float cctf_decode_apple_709(float v) {
+    float av = fabs(v);
+    float lin = (av < 0.055832f) ? (av * (1.0f / 16.0f)) : pow(av, 1.9609375f);
+    return (v < 0.0f) ? -lin : lin;
+}
+
 inline float cctf_encode_srgb(float v) {
     return (v <= 0.0031308f) ? (12.92f * v) : (1.055f * spow(v, 1.0f / 2.4f) - 0.055f);
 }
@@ -318,10 +325,15 @@ inline float3 rgb_to_film_exposure(
     sampler texSampler,
     constant float* params
 ) {
-    bool isAppleLog = params[10] > 0.5f;
-    float3 linearRGB = isAppleLog
-        ? float3(apple_log_to_linear(encodedRGB.r), apple_log_to_linear(encodedRGB.g), apple_log_to_linear(encodedRGB.b))
-        : float3(cctf_decode_srgb(encodedRGB.r), cctf_decode_srgb(encodedRGB.g), cctf_decode_srgb(encodedRGB.b));
+    int transferMode = int(params[10] + 0.5f);
+    float3 linearRGB;
+    if (transferMode == 1) {
+        linearRGB = float3(apple_log_to_linear(encodedRGB.r), apple_log_to_linear(encodedRGB.g), apple_log_to_linear(encodedRGB.b));
+    } else if (transferMode == 2) {
+        linearRGB = float3(cctf_decode_apple_709(encodedRGB.r), cctf_decode_apple_709(encodedRGB.g), cctf_decode_apple_709(encodedRGB.b));
+    } else {
+        linearRGB = float3(cctf_decode_srgb(encodedRGB.r), cctf_decode_srgb(encodedRGB.g), cctf_decode_srgb(encodedRGB.b));
+    }
 
     float r = max(linearRGB.r, 0.0f), g = max(linearRGB.g, 0.0f), bl = max(linearRGB.b, 0.0f);
     float X = params[0] * r + params[1] * g + params[2] * bl;
@@ -660,8 +672,8 @@ fragment float4 spk_fullscreen_fragment(
 struct EngineUniforms {
     int sourceMode;
     int outputGamut;
-    int preserveExtendedHDR;
-    int reserved;
+    int reserved0;
+    int reserved1;
 };
 
 inline float3 linear_photo_rgb_to_film_exposure(
@@ -808,11 +820,6 @@ kernel void spk_still_develop_and_print_spectral(
 
     if (engine.sourceMode == 2) {
         float3 linearP3 = float3(cctf_decode_srgb(finalFilmRGB.r), cctf_decode_srgb(finalFilmRGB.g), cctf_decode_srgb(finalFilmRGB.b));
-        if (engine.preserveExtendedHDR != 0) {
-            float scenePeak = max(max(encodedRGB.r, encodedRGB.g), encodedRGB.b) * pass1Params[9];
-            float ext = 0.6f * (1.0f - exp(-max(scenePeak - 1.0f, 0.0f)));
-            linearP3 += ext * smoothstep(0.35f, 0.85f, max(max(linearP3.r, linearP3.g), linearP3.b));
-        }
         if (engine.outputGamut == 0) {
             linearP3 = float3(
                 1.224940f * linearP3.r - 0.224940f * linearP3.g,
@@ -820,7 +827,7 @@ kernel void spk_still_develop_and_print_spectral(
                -0.019638f * linearP3.r - 0.078636f * linearP3.g + 1.098274f * linearP3.b
             );
         }
-        finalFilmRGB = clamp(linearP3, 0.0f, engine.preserveExtendedHDR != 0 ? 1.6f : 1.0f);
+        finalFilmRGB = clamp(linearP3, 0.0f, 1.0f);
     }
 
     if (f.has_record_out != 0u) {

@@ -258,6 +258,14 @@ enum ActiveControlDrawer: Equatable {
     case filmLook
 }
 
+enum FilmDrawerTab: Int, Equatable {
+    case presets = 0
+    case filmPaper = 1
+    case diffusionGrain = 2
+    case tone = 3
+    case rebate = 4
+}
+
 enum VideoCodecPreset: Int, CaseIterable, Equatable {
     case hevc25 = 0
     case hevc50 = 1
@@ -325,12 +333,24 @@ final class HorizonLevelModel: ObservableObject {
 }
 
 final class LogCameraController: NSObject, ObservableObject {
+    let presetStore = LookPresetStore()
+    @Published var activePresetId: UUID? = nil
+    private var isApplyingPresetOrRestore = false
+
     @Published var params = SpectralFilmParameters() {
         didSet {
             paramsLock.lock()
             paramsSnapshot = params
             let importing = isImportModeSnapshot
             paramsLock.unlock()
+            if !isApplyingPresetOrRestore && oldValue != params {
+                if let activeId = activePresetId,
+                   let preset = presetStore.preset(withId: activeId),
+                   !preset.look.matches(params) {
+                    activePresetId = nil
+                }
+                presetStore.scheduleSaveLastLook(params, activePresetId: activePresetId)
+            }
             if importing && oldValue != params {
                 scheduleImportPreviewRender(reloadSource: false)
             }
@@ -353,8 +373,8 @@ final class LogCameraController: NSObject, ObservableObject {
     @Published var selectedCategory: FilmCategory = .colorNegative
     @Published var captureMode: CaptureMode = .photo {
         didSet {
-            if captureMode == .video && !isImportMode && filmSubTab == 3 {
-                filmSubTab = 0
+            if captureMode == .video && !isImportMode && filmDrawerTab == .rebate {
+                filmDrawerTab = .filmPaper
             }
         }
     }
@@ -373,7 +393,7 @@ final class LogCameraController: NSObject, ObservableObject {
     @Published var shutterCurtainOpacity: Double = 0.0
 
     @Published var activeDrawer: ActiveControlDrawer? = nil
-    @Published var filmSubTab: Int = 0
+    @Published var filmDrawerTab: FilmDrawerTab = .filmPaper
     @Published var captureAngle: CGFloat = 90
     @Published var showProPaywall: Bool = false
     @Published var showRebateImprintSheet: Bool = false
@@ -459,6 +479,7 @@ final class LogCameraController: NSObject, ObservableObject {
 
     @Published var evBias: Float = 0.0 {
         didSet {
+            syncManualEVBiasSnapshot()
             if isImportMode {
                 if oldValue != evBias { scheduleImportPreviewRender(reloadSource: false) }
             } else {
@@ -468,12 +489,14 @@ final class LogCameraController: NSObject, ObservableObject {
     }
     @Published var shutterDenom: Int = 0 {
         didSet {
+            syncManualEVBiasSnapshot()
             if isExposureLocked { isExposureLocked = false }
             applyExposure()
         }
     }
     @Published var isoValue: Int = 0 {
         didSet {
+            syncManualEVBiasSnapshot()
             if isExposureLocked { isExposureLocked = false }
             applyExposure()
         }
@@ -506,7 +529,106 @@ final class LogCameraController: NSObject, ObservableObject {
 
     private let paramsLock = NSLock()
     private var paramsSnapshot = SpectralFilmParameters()
+    private var manualEVBiasSnapshot: Float = 0.0
+    private var softwareWBGainsSnapshot = SIMD3<Float>(1.0, 1.0, 1.0)
+    private var lockedWBBaseKelvin: Float? = nil
     private var isImportModeSnapshot: Bool = false
+
+    private func setManualEVBiasSnapshot(_ offset: Float) {
+        paramsLock.lock()
+        manualEVBiasSnapshot = offset
+        paramsLock.unlock()
+    }
+
+    private func currentManualEVBiasSnapshot() -> Float {
+        paramsLock.lock()
+        let v = manualEVBiasSnapshot
+        paramsLock.unlock()
+        return v
+    }
+
+    private func syncManualEVBiasSnapshot() {
+        let offset: Float = (shutterDenom > 0 && isoValue > 0) ? evBias : 0.0
+        setManualEVBiasSnapshot(offset)
+    }
+
+    private func setSoftwareWBGains(_ gains: SIMD3<Float>) {
+        paramsLock.lock()
+        softwareWBGainsSnapshot = gains
+        paramsLock.unlock()
+    }
+
+    private func currentSoftwareWBGains() -> SIMD3<Float> {
+        paramsLock.lock()
+        let g = softwareWBGainsSnapshot
+        paramsLock.unlock()
+        return g
+    }
+
+    private static func planckianLinearP3(kelvin rawK: Float) -> SIMD3<Float> {
+        let t = Double(min(max(rawK, 2000.0), 10000.0))
+        let invT = 1000.0 / t
+        let invT2 = invT * invT
+        let invT3 = invT2 * invT
+        let x: Double
+        if t <= 4000.0 {
+            x = -0.2661239 * invT3 - 0.2343589 * invT2 + 0.8776956 * invT + 0.179910
+        } else {
+            x = -3.0258469 * invT3 + 2.1070379 * invT2 + 0.2226347 * invT + 0.240390
+        }
+        let x2 = x * x
+        let x3 = x2 * x
+        let y: Double
+        if t <= 2222.0 {
+            y = -1.1063814 * x3 - 1.34811020 * x2 + 2.18555832 * x - 0.20219683
+        } else if t <= 4000.0 {
+            y = -0.9549476 * x3 - 1.37418593 * x2 + 2.09137015 * x - 0.16748867
+        } else {
+            y = 3.0817580 * x3 - 5.87338670 * x2 + 3.75112997 * x - 0.37001483
+        }
+        let safeY = max(y, 1e-4)
+        let X = x / safeY
+        let Y = 1.0
+        let Z = max(1.0 - x - y, 0.0) / safeY
+        let r = max(2.4934969 * X - 0.9313836 * Y - 0.4027108 * Z, 1e-4)
+        let g = max(-0.8294890 * X + 1.7626641 * Y + 0.0236247 * Z, 1e-4)
+        let b = max(0.0358458 * X - 0.0761724 * Y + 0.9568845 * Z, 1e-4)
+        return SIMD3<Float>(Float(r), Float(g), Float(b))
+    }
+
+    private static func softwareWhiteBalanceGains(fromBaseKelvin baseK: Float, toTargetKelvin targetK: Float) -> SIMD3<Float> {
+        guard abs(targetK - baseK) > 1.0 else { return SIMD3<Float>(1.0, 1.0, 1.0) }
+        let baseRGB = planckianLinearP3(kelvin: baseK)
+        let targetRGB = planckianLinearP3(kelvin: targetK)
+        var gain = SIMD3<Float>(
+            baseRGB.x / targetRGB.x,
+            baseRGB.y / targetRGB.y,
+            baseRGB.z / targetRGB.z
+        )
+        let luma = 0.2289746 * gain.x + 0.6917385 * gain.y + 0.0792869 * gain.z
+        if luma > 1e-4 && luma.isFinite {
+            gain /= luma
+        }
+        return SIMD3<Float>(
+            min(max(gain.x, 0.35), 3.0),
+            min(max(gain.y, 0.35), 3.0),
+            min(max(gain.z, 0.35), 3.0)
+        )
+    }
+
+    private static func fourCCString(_ code: OSType) -> String {
+        let bytes: [UInt8] = [
+            UInt8((code >> 24) & 0xFF),
+            UInt8((code >> 16) & 0xFF),
+            UInt8((code >> 8) & 0xFF),
+            UInt8(code & 0xFF)
+        ]
+        if let str = String(bytes: bytes, encoding: .ascii),
+           str.allSatisfy({ $0.isASCII && !$0.isNewline }) {
+            return str
+        }
+        return String(format: "0x%08X", code)
+    }
 
     private let importRenderQueue = DispatchQueue(label: "app.spektravideo.cam.importRender", qos: .userInteractive)
     private let importLoadQueue = DispatchQueue(label: "app.spektravideo.cam.importLoad", qos: .userInitiated)
@@ -576,6 +698,8 @@ final class LogCameraController: NSObject, ObservableObject {
         self.canvasCoordinator = coord
         super.init()
 
+        restoreLastLookFromStore()
+
         coord?.onTapViewfinder = { [weak self] normPt, viewPt in
             guard let self else { return }
             if self.activeDrawer != nil {
@@ -624,6 +748,27 @@ final class LogCameraController: NSObject, ObservableObject {
         return "\(mm)mm"
     }
 
+    var activePreset: FilmLookPreset? {
+        presetStore.preset(withId: activePresetId)
+    }
+
+    private func restoreLastLookFromStore() {
+        guard let lastLook = presetStore.lastLook else { return }
+        let restored = lastLook.applying(to: params)
+        isApplyingPresetOrRestore = true
+        params = restored
+        let safeFilmIdx = min(max(restored.filmIndex, 0), max(SpectralCatalog.films.count - 1, 0))
+        selectedCategory = SpectralCatalog.films[safeFilmIdx].category
+        if let savedId = presetStore.lastActivePresetId,
+           let preset = presetStore.preset(withId: savedId),
+           preset.look.matches(restored) {
+            activePresetId = savedId
+        } else {
+            activePresetId = nil
+        }
+        isApplyingPresetOrRestore = false
+    }
+
     func selectFilm(index: Int) {
         guard index >= 0 && index < SpectralCatalog.films.count else { return }
         var next = params
@@ -632,7 +777,68 @@ final class LogCameraController: NSObject, ObservableObject {
         if let defaultPaperIdx = SpectralCatalog.papers.firstIndex(where: { $0.id == film.defaultPaperId }) {
             next.paperIndex = defaultPaperIdx
         }
+        if selectedCategory != film.category {
+            selectedCategory = film.category
+        }
         params = next
+    }
+
+    func applyPreset(_ preset: FilmLookPreset) {
+        let updated = preset.look.applying(to: params)
+        isApplyingPresetOrRestore = true
+        activePresetId = preset.id
+        params = updated
+        let safeFilmIdx = min(max(updated.filmIndex, 0), max(SpectralCatalog.films.count - 1, 0))
+        selectedCategory = SpectralCatalog.films[safeFilmIdx].category
+        isApplyingPresetOrRestore = false
+        presetStore.scheduleSaveLastLook(updated, activePresetId: preset.id)
+    }
+
+    @discardableResult
+    func saveCurrentLookAsPreset(named rawName: String) -> FilmLookPreset {
+        let preset = presetStore.saveNewPreset(name: rawName, from: params)
+        activePresetId = preset.id
+        showToast(String(format: NSLocalizedString("Saved preset \"%@\"", comment: ""), preset.name))
+        return preset
+    }
+
+    func overwritePresetWithCurrentLook(_ preset: FilmLookPreset) {
+        presetStore.updatePreset(id: preset.id, from: params)
+        activePresetId = preset.id
+        showToast(String(format: NSLocalizedString("Updated preset \"%@\"", comment: ""), preset.name))
+    }
+
+    func renamePreset(_ preset: FilmLookPreset, to rawName: String) {
+        presetStore.renamePreset(id: preset.id, to: rawName)
+        objectWillChange.send()
+    }
+
+    func deletePreset(_ preset: FilmLookPreset) {
+        if activePresetId == preset.id {
+            activePresetId = nil
+        }
+        presetStore.deletePreset(id: preset.id)
+        showToast(String(format: NSLocalizedString("Deleted preset \"%@\"", comment: ""), preset.name))
+    }
+
+    func resetCurrentDrawerTab() {
+        if filmDrawerTab == .rebate {
+            filmRebateStyle = .none
+            filmRebateOrientation = .horizontal
+            customRebateImprint = ""
+            rebateFrameNumber = 1
+        } else {
+            var reset = params
+            reset.filmExposureEV = 0
+            reset.printExposureEV = 0
+            reset.magentaFilterShift = 0
+            reset.yellowFilterShift = 0
+            reset.halationAmount = 1
+            reset.grainAmount = 1
+            reset.diffusionFamily = .off
+            reset.diffusionStrength = 0.5
+            params = reset
+        }
     }
 
     func start() {
@@ -713,6 +919,22 @@ final class LogCameraController: NSObject, ObservableObject {
             }
         }
         return nil
+    }
+
+    private func physicalBackCameraDevice(forDisplayZoom z: Float) -> AVCaptureDevice? {
+        if z < 0.98, let uw = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back) {
+            return uw
+        }
+        if z >= telephotoBaseZoom - 0.05, let tele = AVCaptureDevice.default(.builtInTelephotoCamera, for: .video, position: .back) {
+            return tele
+        }
+        return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+            ?? AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back)
+            ?? AVCaptureDevice.default(.builtInTelephotoCamera, for: .video, position: .back)
+    }
+
+    private func desiredBackCameraDevice(forDisplayZoom z: Float, manualExposure: Bool) -> AVCaptureDevice? {
+        manualExposure ? physicalBackCameraDevice(forDisplayZoom: z) : preferredBackCameraDevice()
     }
 
     private func buildLensOptions() -> [LensOption] {
@@ -857,30 +1079,109 @@ final class LogCameraController: NSObject, ObservableObject {
             }
         }
 
-        // 在虚拟多摄设备（builtInTripleCamera / builtInDualWideCamera）上直接调整 videoZoomFactor，全程不停止 Session、不拆装 Input
+        let front = isFrontCamera
+        let wantPhysicalBack = !front && (shutterDenom > 0 || isoValue > 0)
+        if wantPhysicalBack && allowLensSwitch && !isRecording {
+            if let desired = physicalBackCameraDevice(forDisplayZoom: clamped) {
+                pendingLensSwitchWork?.cancel()
+                if animatedRamp {
+                    let targetZoom = clamped
+                    sessionQueue.async { [weak self] in
+                        guard let self, let dev = self.videoDevice else { return }
+                        if desired.uniqueID != dev.uniqueID {
+                            let refExp = Self.captureExposureSnapshot(from: dev)
+                            self.switchToDeviceOnSessionQueue(desired, targetDisplayZoom: targetZoom, referenceExposure: refExp)
+                            return
+                        }
+                        self.applyZoomOnDevice(dev, displayZoom: targetZoom, animatedRamp: true)
+                    }
+                    return
+                } else {
+                    let targetZoom = clamped
+                    let work = DispatchWorkItem { [weak self] in
+                        guard let self, !self.isRecording, !self.isCapturingPhoto, !self.isFrontCamera,
+                              (self.shutterDenom > 0 || self.isoValue > 0) else { return }
+                        self.sessionQueue.async { [weak self] in
+                            guard let self, let dev = self.videoDevice, desired.uniqueID != dev.uniqueID else { return }
+                            let refExp = Self.captureExposureSnapshot(from: dev)
+                            self.switchToDeviceOnSessionQueue(desired, targetDisplayZoom: targetZoom, referenceExposure: refExp)
+                        }
+                    }
+                    pendingLensSwitchWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+                }
+            }
+        }
+
+        // 在虚拟多摄设备或同一物理单摄内直接调整 videoZoomFactor，不停止 Session
         sessionQueue.async { [weak self] in
             guard let self, let dev = self.videoDevice else { return }
-            let targetNativeZ = self.nativeZoomFactor(forDisplayZoom: clamped, on: dev)
-            do {
-                try dev.lockForConfiguration()
-                if animatedRamp {
-                    dev.ramp(toVideoZoomFactor: targetNativeZ, withRate: 28.0)
-                } else {
-                    if dev.isRampingVideoZoom {
-                        dev.cancelVideoZoomRamp()
-                    }
-                    dev.videoZoomFactor = targetNativeZ
-                }
-                dev.unlockForConfiguration()
-            } catch {}
+            self.applyZoomOnDevice(dev, displayZoom: clamped, animatedRamp: animatedRamp)
         }
     }
 
+    private func applyZoomOnDevice(_ dev: AVCaptureDevice, displayZoom z: Float, animatedRamp: Bool) {
+        let targetNativeZ = nativeZoomFactor(forDisplayZoom: z, on: dev)
+        do {
+            try dev.lockForConfiguration()
+            if animatedRamp {
+                dev.ramp(toVideoZoomFactor: targetNativeZ, withRate: 28.0)
+            } else {
+                if dev.isRampingVideoZoom {
+                    dev.cancelVideoZoomRamp()
+                }
+                dev.videoZoomFactor = targetNativeZ
+            }
+            dev.unlockForConfiguration()
+        } catch {}
+    }
+
     private func nativeZoomFactor(forDisplayZoom z: Float, on device: AVCaptureDevice) -> CGFloat {
-        let mult = Float(max(device.displayVideoZoomFactorMultiplier, 0.1))
-        let raw = CGFloat(z / mult)
+        let raw: CGFloat
+        if device.isVirtualDevice {
+            let mult = Float(max(device.displayVideoZoomFactorMultiplier, 0.1))
+            raw = CGFloat(z / mult)
+        } else if device.position == .back {
+            switch device.deviceType {
+            case .builtInUltraWideCamera:
+                raw = CGFloat(z / 0.5)
+            case .builtInTelephotoCamera:
+                raw = CGFloat(z / max(telephotoBaseZoom, 1.0))
+            default:
+                raw = CGFloat(z)
+            }
+        } else {
+            raw = CGFloat(z)
+        }
         let maxAllowed = min(device.maxAvailableVideoZoomFactor, device.activeFormat.videoMaxZoomFactor, 30.0)
         return min(max(raw, device.minAvailableVideoZoomFactor), maxAllowed)
+    }
+
+    private struct ExposureSnapshot {
+        let durationSeconds: Double
+        let iso: Float
+        let targetOffset: Float
+    }
+
+    private static func captureExposureSnapshot(from device: AVCaptureDevice) -> ExposureSnapshot? {
+        let d = CMTimeGetSeconds(device.exposureDuration)
+        let iso = device.iso
+        guard d.isFinite, d > 1e-6, iso.isFinite, iso > 0 else { return nil }
+        let offset = device.exposureTargetOffset.isFinite ? device.exposureTargetOffset : 0.0
+        return ExposureSnapshot(durationSeconds: d, iso: iso, targetOffset: offset)
+    }
+
+    private func switchToDeviceOnSessionQueue(
+        _ desired: AVCaptureDevice,
+        targetDisplayZoom: Float,
+        referenceExposure: ExposureSnapshot?
+    ) {
+        guard videoDevice?.uniqueID != desired.uniqueID else { return }
+        DispatchQueue.main.async { self.pendingSessionChanges += 1 }
+        updateSessionConfiguration {
+            self.attachDeviceLocked(desired, targetDisplayZoom: targetDisplayZoom, referenceExposure: referenceExposure)
+        }
+        DispatchQueue.main.async { self.pendingSessionChanges = max(self.pendingSessionChanges - 1, 0) }
     }
 
     private func attachLensLocked(_ lens: LensOption) {
@@ -888,10 +1189,19 @@ final class LogCameraController: NSObject, ObservableObject {
         if lens.position == .front {
             targetDev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
         } else {
-            targetDev = preferredBackCameraDevice()
+            let manualExposure = (shutterDenom > 0 || isoValue > 0)
+            targetDev = desiredBackCameraDevice(forDisplayZoom: displayZoom, manualExposure: manualExposure)
         }
-        guard let dev = targetDev,
-              let input = try? AVCaptureDeviceInput(device: dev) else { return }
+        guard let dev = targetDev else { return }
+        attachDeviceLocked(dev, targetDisplayZoom: displayZoom, referenceExposure: nil)
+    }
+
+    private func attachDeviceLocked(
+        _ dev: AVCaptureDevice,
+        targetDisplayZoom: Float,
+        referenceExposure: ExposureSnapshot?
+    ) {
+        guard let input = try? AVCaptureDeviceInput(device: dev) else { return }
 
         if session.outputs.contains(photoOutput) { session.removeOutput(photoOutput) }
         if let oldInput = videoInput { session.removeInput(oldInput) }
@@ -901,7 +1211,7 @@ final class LogCameraController: NSObject, ObservableObject {
             videoDevice = dev
             activeDeviceType = dev.deviceType
         }
-        let initialNativeZ = nativeZoomFactor(forDisplayZoom: displayZoom, on: dev)
+        let initialNativeZ = nativeZoomFactor(forDisplayZoom: targetDisplayZoom, on: dev)
         applyCaptureModeFormatAndColorSpaceLocked(on: dev, initialZoom: initialNativeZ)
         if dev.isVirtualDevice {
             do {
@@ -916,7 +1226,9 @@ final class LogCameraController: NSObject, ObservableObject {
             } catch {}
         }
         setupRotationAndSystemControlsLocked(for: dev)
-        applyExposureOnDevice(dev)
+        lockedWBBaseKelvin = nil
+        setSoftwareWBGains(SIMD3<Float>(1.0, 1.0, 1.0))
+        applyExposureOnDevice(dev, referenceExposure: referenceExposure)
         applyWhiteBalanceOnDevice(dev)
     }
 
@@ -1061,6 +1373,50 @@ final class LogCameraController: NSObject, ObservableObject {
         }
     }
 
+    private func applySafeVideoOutputPixelFormat(prefer10Bit: Bool) {
+        let available = videoOutput.availableVideoPixelFormatTypes
+        let preferredOrder: [OSType] = prefer10Bit
+            ? [
+                kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+                kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
+                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                kCVPixelFormatType_32BGRA
+            ]
+            : [
+                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+                kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
+                kCVPixelFormatType_32BGRA
+            ]
+        let availDesc = available.map(Self.fourCCString).joined(separator: ",")
+        CrashDiagnosticsManager.shared.updateState("availablePixelFormats", value: availDesc.isEmpty ? "<empty>" : availDesc)
+
+        if let chosen = preferredOrder.first(where: { available.contains($0) }) {
+            currentOutputPixelFormat = chosen
+            videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: chosen]
+            CrashDiagnosticsManager.shared.updateState("selectedPixelFormat", value: Self.fourCCString(chosen))
+        } else {
+            currentOutputPixelFormat = 0
+            videoOutput.videoSettings = nil
+            CrashDiagnosticsManager.shared.updateState("selectedPixelFormat", value: "<native-default>")
+        }
+    }
+
+    private func applySafeColorSpaceOnLockedDevice(_ device: AVCaptureDevice, format: AVCaptureDevice.Format, preferAppleLog: Bool = false) {
+        let supported = format.supportedColorSpaces
+        if preferAppleLog && supported.contains(.appleLog) {
+            if device.activeColorSpace != .appleLog { device.activeColorSpace = .appleLog }
+        } else if supported.contains(.P3_D65) {
+            if device.activeColorSpace != .P3_D65 { device.activeColorSpace = .P3_D65 }
+        } else if supported.contains(.sRGB) {
+            if device.activeColorSpace != .sRGB { device.activeColorSpace = .sRGB }
+        } else if let first = supported.first, device.activeColorSpace != first {
+            device.activeColorSpace = first
+        }
+    }
+
     private func applyPhotoFormatAndColorSpaceLocked(on device: AVCaptureDevice, initialZoom: CGFloat) {
         let candidates = device.formats.filter { format in
             let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
@@ -1072,23 +1428,41 @@ final class LogCameraController: NSObject, ObservableObject {
             let maxA = a.supportedMaxPhotoDimensions.map { Int64($0.width) * Int64($0.height) }.max() ?? 0
             let maxB = b.supportedMaxPhotoDimensions.map { Int64($0.width) * Int64($0.height) }.max() ?? 0
             if maxA != maxB { return maxA < maxB }
+            let subA = CMFormatDescriptionGetMediaSubType(a.formatDescription)
+            let subB = CMFormatDescriptionGetMediaSubType(b.formatDescription)
+            let is8BitA = (subA == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange || subA == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+            let is8BitB = (subB == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange || subB == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+            if is8BitA != is8BitB { return !is8BitA && is8BitB }
             let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription)
             let db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
             let distanceA = abs(Int(da.width) - 1920) + abs(Int(da.height) - 1440)
             let distanceB = abs(Int(db.width) - 1920) + abs(Int(db.height) - 1440)
-            return distanceA > distanceB
+            if distanceA != distanceB { return distanceA > distanceB }
+            if a.isVideoBinned != b.isVideoBinned { return !a.isVideoBinned && b.isVideoBinned }
+            return false
         }) else {
             showToast(String(localized: "This camera does not support photo capture."))
             return
         }
+        let dims = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        let sub = Self.fourCCString(CMFormatDescriptionGetMediaSubType(format.formatDescription))
+        CrashDiagnosticsManager.shared.updateState("captureMode", value: "photo")
+        CrashDiagnosticsManager.shared.updateState("cameraDevice", value: device.deviceType.rawValue)
+        CrashDiagnosticsManager.shared.updateState("activeFormat", value: "\(dims.width)x\(dims.height) \(sub)")
+        CrashDiagnosticsManager.shared.updateState("wbCustomGainsSupported", value: "\(device.isLockingWhiteBalanceWithCustomDeviceGainsSupported)")
+        CrashDiagnosticsManager.shared.recordEvent("photo_format \(device.deviceType.rawValue) \(dims.width)x\(dims.height) \(sub)")
+
         do {
             try device.lockForConfiguration()
             device.activeFormat = format
-            device.activeColorSpace = format.supportedColorSpaces.contains(.P3_D65) ? .P3_D65 : .sRGB
+            applySafeColorSpaceOnLockedDevice(device, format: format, preferAppleLog: false)
             applyPhotoFrameRateOnLockedDevice(device)
-            device.videoZoomFactor = min(max(initialZoom, device.minAvailableVideoZoomFactor), min(device.maxAvailableVideoZoomFactor, format.videoMaxZoomFactor, 30.0))
+            let minZ = device.minAvailableVideoZoomFactor
+            let maxZ = max(minZ, min(device.maxAvailableVideoZoomFactor, format.videoMaxZoomFactor, 30.0))
+            device.videoZoomFactor = min(max(initialZoom, minZ), maxZ)
             device.unlockForConfiguration()
         } catch {
+            CrashDiagnosticsManager.shared.recordEvent("photo_format_lock_error \(error.localizedDescription)")
             showToast(String(localized: "Could not configure the camera. Try again."))
             return
         }
@@ -1098,17 +1472,27 @@ final class LogCameraController: NSObject, ObservableObject {
             photoOutput.maxPhotoQualityPrioritization = .quality
             configurePhotoCapabilities(on: device)
         }
-        let available = videoOutput.availableVideoPixelFormatTypes
-        let pixelFormat = available.contains(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-            ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA
-        currentOutputPixelFormat = pixelFormat
-        videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pixelFormat]
+        applySafeVideoOutputPixelFormat(prefer10Bit: false)
         DispatchQueue.main.async { self.isAppleLogActive = false }
     }
 
     private func applyPhotoFrameRateOnLockedDevice(_ device: AVCaptureDevice) {
-        device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
-        device.activeVideoMaxFrameDuration = .invalid
+        guard !device.isAutoVideoFrameRateEnabled else { return }
+        if #available(iOS 26.0, *), device.isVideoFrameDurationLocked { return }
+        let target = CMTime(value: 1, timescale: 30)
+        let ranges = device.activeFormat.videoSupportedFrameRateRanges
+        if ranges.contains(where: {
+            CMTimeCompare($0.minFrameDuration, target) <= 0 && CMTimeCompare(target, $0.maxFrameDuration) <= 0
+        }) {
+            device.activeVideoMinFrameDuration = target
+            device.activeVideoMaxFrameDuration = .invalid
+        } else if let best = ranges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
+            device.activeVideoMinFrameDuration = best.minFrameDuration
+            device.activeVideoMaxFrameDuration = .invalid
+        } else {
+            device.activeVideoMinFrameDuration = .invalid
+            device.activeVideoMaxFrameDuration = .invalid
+        }
     }
 
     private func selectBestVideoFormat(
@@ -1173,39 +1557,27 @@ final class LogCameraController: NSObject, ObservableObject {
         do {
             try device.lockForConfiguration()
             if let fmt = chosenFormat {
+                let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
+                let sub = Self.fourCCString(CMFormatDescriptionGetMediaSubType(fmt.formatDescription))
+                CrashDiagnosticsManager.shared.updateState("captureMode", value: "video")
+                CrashDiagnosticsManager.shared.updateState("cameraDevice", value: device.deviceType.rawValue)
+                CrashDiagnosticsManager.shared.updateState("activeFormat", value: "\(dims.width)x\(dims.height) \(sub) log=\(supportsLog)")
+                CrashDiagnosticsManager.shared.updateState("wbCustomGainsSupported", value: "\(device.isLockingWhiteBalanceWithCustomDeviceGainsSupported)")
+                CrashDiagnosticsManager.shared.recordEvent("video_format \(device.deviceType.rawValue) \(dims.width)x\(dims.height) \(sub) log=\(supportsLog)")
+
                 if device.activeFormat != fmt {
                     device.activeFormat = fmt
                 }
-                if supportsLog {
-                    if device.activeColorSpace != .appleLog {
-                        device.activeColorSpace = .appleLog
-                    }
-                } else if fmt.supportedColorSpaces.contains(.P3_D65) {
-                    if device.activeColorSpace != .P3_D65 {
-                        device.activeColorSpace = .P3_D65
-                    }
-                } else {
-                    if device.activeColorSpace != .sRGB {
-                        device.activeColorSpace = .sRGB
-                    }
-                }
+                applySafeColorSpaceOnLockedDevice(device, format: fmt, preferAppleLog: supportsLog)
                 applyFrameRateOnLockedDevice(device)
-                device.videoZoomFactor = min(max(initialZoom, device.minAvailableVideoZoomFactor), min(device.maxAvailableVideoZoomFactor, device.activeFormat.videoMaxZoomFactor, 30.0))
+                let minZ = device.minAvailableVideoZoomFactor
+                let maxZ = max(minZ, min(device.maxAvailableVideoZoomFactor, device.activeFormat.videoMaxZoomFactor, 30.0))
+                device.videoZoomFactor = min(max(initialZoom, minZ), maxZ)
             }
             device.unlockForConfiguration()
         } catch {}
 
-        let availTypes = videoOutput.availableVideoPixelFormatTypes
-        let pxFormat: OSType
-        if supportsLog && availTypes.contains(kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange) {
-            pxFormat = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-        } else if availTypes.contains(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) {
-            pxFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        } else {
-            pxFormat = kCVPixelFormatType_32BGRA
-        }
-        currentOutputPixelFormat = pxFormat
-        videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: pxFormat]
+        applySafeVideoOutputPixelFormat(prefer10Bit: supportsLog)
 
         let isLogNow = (device.activeColorSpace == .appleLog)
         DispatchQueue.main.async {
@@ -1228,12 +1600,15 @@ final class LogCameraController: NSObject, ObservableObject {
     }
 
     private func applyFrameRateOnLockedDevice(_ device: AVCaptureDevice) {
+        guard !device.isAutoVideoFrameRateEnabled else { return }
+        if #available(iOS 26.0, *), device.isVideoFrameDurationLocked { return }
         let targetFPS = Double(fps)
         let ranges = device.activeFormat.videoSupportedFrameRateRanges
         guard let r = ranges.first(where: { $0.minFrameRate <= targetFPS && targetFPS <= $0.maxFrameRate })
             ?? ranges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) else { return }
         let actual = min(max(targetFPS, r.minFrameRate), r.maxFrameRate)
-        let dur = CMTime(value: 1, timescale: CMTimeScale(round(actual)))
+        let rawDur = CMTime(value: 1, timescale: max(CMTimeScale(round(actual)), 1))
+        let dur = CMTimeMaximum(r.minFrameDuration, CMTimeMinimum(rawDur, r.maxFrameDuration))
         device.activeVideoMinFrameDuration = dur
         device.activeVideoMaxFrameDuration = lockFrameRate ? dur : .invalid
     }
@@ -1241,21 +1616,52 @@ final class LogCameraController: NSObject, ObservableObject {
     // MARK: - 原生曝光与白平衡
 
     private func applyExposure() {
+        let front = isFrontCamera
+        let zoom = displayZoom
+        let capturing = isCapturingPhoto
+        let wantManual = !isExposureLocked && (shutterDenom > 0 || isoValue > 0)
+        let wantPhysicalBack = !front && (shutterDenom > 0 || isoValue > 0)
         sessionQueue.async { [weak self] in
             guard let self, let dev = self.videoDevice else { return }
+            if !front {
+                self.recordingLock.lock()
+                let recordingNow = self.isRecordingInternal
+                self.recordingLock.unlock()
+
+                if wantManual && !dev.isExposureModeSupported(.custom) && recordingNow {
+                    DispatchQueue.main.async {
+                        self.shutterDenom = 0
+                        self.isoValue = 0
+                        self.showToast(String(localized: "Stop recording before using manual ISO or shutter."))
+                    }
+                    return
+                }
+                if !recordingNow && !capturing,
+                   let desired = self.desiredBackCameraDevice(forDisplayZoom: zoom, manualExposure: wantPhysicalBack),
+                   desired.uniqueID != dev.uniqueID {
+                    let refExp = Self.captureExposureSnapshot(from: dev)
+                    self.switchToDeviceOnSessionQueue(desired, targetDisplayZoom: zoom, referenceExposure: refExp)
+                    return
+                }
+            }
             self.applyExposureOnDevice(dev)
         }
     }
 
-    private func applyExposureOnDevice(_ device: AVCaptureDevice) {
+    private func applyExposureOnDevice(_ device: AVCaptureDevice, referenceExposure: ExposureSnapshot? = nil) {
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
 
-            let bias = min(max(evBias, device.minExposureTargetBias), device.maxExposureTargetBias)
-            device.setExposureTargetBias(bias, completionHandler: nil)
+            let minBias = device.minExposureTargetBias
+            let maxBias = device.maxExposureTargetBias
+            if evBias.isFinite && minBias.isFinite && maxBias.isFinite && minBias <= maxBias {
+                let bias = min(max(evBias, minBias), maxBias)
+                device.setExposureTargetBias(bias, completionHandler: nil)
+            }
 
             if isExposureLocked {
+                setManualEVBiasSnapshot(0.0)
                 if device.isExposureModeSupported(.locked) && device.exposureMode != .locked {
                     device.exposureMode = .locked
                 }
@@ -1263,6 +1669,10 @@ final class LogCameraController: NSObject, ObservableObject {
             }
 
             if shutterDenom == 0 && isoValue == 0 {
+                setManualEVBiasSnapshot(0.0)
+                if captureMode == .photo {
+                    applyPhotoFrameRateOnLockedDevice(device)
+                }
                 if device.isExposureModeSupported(.continuousAutoExposure) && device.exposureMode != .continuousAutoExposure {
                     device.exposureMode = .continuousAutoExposure
                 }
@@ -1271,25 +1681,146 @@ final class LogCameraController: NSObject, ObservableObject {
 
             guard device.isExposureModeSupported(.custom) else { return }
             let fmt = device.activeFormat
-            let minS = CMTimeGetSeconds(fmt.minExposureDuration)
-            let rawS = shutterDenom > 0 ? (1.0 / Double(shutterDenom)) : CMTimeGetSeconds(device.exposureDuration)
-            if captureMode == .photo && rawS > (1.0 / 30.0) {
+            let minDur = fmt.minExposureDuration
+            let maxDur = fmt.maxExposureDuration
+            let hasValidDurBounds = minDur.isNumeric && maxDur.isNumeric &&
+                CMTimeCompare(minDur, .zero) > 0 && CMTimeCompare(minDur, maxDur) <= 0
+            let minISO = fmt.minISO
+            let maxISO = fmt.maxISO
+            let hasValidISOBounds = minISO.isFinite && maxISO.isFinite && minISO > 0 && minISO <= maxISO
+
+            let canAdjustFrameRate: Bool
+            if #available(iOS 26.0, *) {
+                canAdjustFrameRate = !device.isAutoVideoFrameRateEnabled && !device.isVideoFrameDurationLocked
+            } else {
+                canAdjustFrameRate = !device.isAutoVideoFrameRateEnabled
+            }
+
+            let computeUpperDur = { () -> CMTime in
+                let capDur: CMTime
+                if self.captureMode == .photo {
+                    capDur = CMTime(value: 1, timescale: 2)
+                } else {
+                    let frameMin = device.activeVideoMinFrameDuration
+                    if frameMin.isNumeric && CMTimeCompare(frameMin, .zero) > 0 {
+                        capDur = frameMin
+                    } else {
+                        capDur = CMTime(value: 1, timescale: CMTimeScale(max(self.fps, 24)))
+                    }
+                }
+                return CMTimeMaximum(minDur, CMTimeMinimum(maxDur, capDur))
+            }
+
+            // 场景 1：仅手动 ISO（快门自动 → ISO 优先模式，快门自动联动）
+            if isoValue > 0 && shutterDenom == 0 {
+                guard hasValidISOBounds else { return }
+                let clampedISO = min(max(Float(isoValue), minISO), maxISO)
+
+                if #available(iOS 27.0, *) {
+                    if fmt.supportsExposureModeCustom(
+                        lensAperture: AVCaptureDevice.currentLensAperture,
+                        duration: AVCaptureDevice.autoExposureDuration,
+                        iso: clampedISO
+                    ) {
+                        setManualEVBiasSnapshot(0.0)
+                        device.setExposureModeCustom(
+                            duration: AVCaptureDevice.autoExposureDuration,
+                            iso: clampedISO,
+                            completionHandler: nil
+                        )
+                        return
+                    }
+                }
+
+                // iOS 18–26 或不支持原生自动快门时的等曝光倒易律兜底：按当前测光换算对应快门
+                var matchedDur = AVCaptureDevice.currentExposureDuration
+                if hasValidDurBounds, let ref = referenceExposure ?? Self.captureExposureSnapshot(from: device) {
+                    let matchedSeconds = ref.durationSeconds * Double(ref.iso / clampedISO) * pow(2.0, -Double(ref.targetOffset))
+                    if matchedSeconds.isFinite && matchedSeconds > 0 {
+                        let candidate = CMTimeMakeWithSeconds(matchedSeconds, preferredTimescale: 1_000_000)
+                        let thirtyFPS = CMTime(value: 1, timescale: 30)
+                        if captureMode == .photo && CMTimeCompare(candidate, thirtyFPS) > 0 && canAdjustFrameRate {
+                            device.activeVideoMinFrameDuration = .invalid
+                            device.activeVideoMaxFrameDuration = .invalid
+                        }
+                        let upperDur = computeUpperDur()
+                        matchedDur = CMTimeMaximum(minDur, CMTimeMinimum(candidate, upperDur))
+                    }
+                }
+                if #available(iOS 27.0, *) {
+                    guard fmt.supportsExposureModeCustom(
+                        lensAperture: AVCaptureDevice.currentLensAperture,
+                        duration: matchedDur,
+                        iso: clampedISO
+                    ) else { return }
+                }
+                setManualEVBiasSnapshot(evBias)
+                device.setExposureModeCustom(duration: matchedDur, iso: clampedISO, completionHandler: nil)
+                return
+            }
+
+            // 场景 2 / 3：快门为手动（ISO 为自动 → 快门优先；ISO 也为手动 → 全手动 M 档）
+            guard hasValidDurBounds else { return }
+            let requestedDur = CMTime(value: 1, timescale: CMTimeScale(min(shutterDenom, 1_000_000)))
+            let thirtyFPS = CMTime(value: 1, timescale: 30)
+            if captureMode == .photo && CMTimeCompare(requestedDur, thirtyFPS) > 0 && canAdjustFrameRate {
                 device.activeVideoMinFrameDuration = .invalid
                 device.activeVideoMaxFrameDuration = .invalid
             }
-            let frameCapS = CMTimeGetSeconds(device.activeVideoMinFrameDuration)
-            let maxS = captureMode == .photo
-                ? min(CMTimeGetSeconds(fmt.maxExposureDuration), 0.5)
-                : min(CMTimeGetSeconds(fmt.maxExposureDuration), frameCapS > 0 ? frameCapS : 1.0 / Double(max(fps, 24)))
-            let dur = CMTimeMakeWithSeconds(min(max(rawS, minS), maxS), preferredTimescale: 1_000_000)
+            let upperDur = computeUpperDur()
+            let clampedDur = CMTimeMaximum(minDur, CMTimeMinimum(requestedDur, upperDur))
 
-            let iso: Float
-            if isoValue > 0 {
-                iso = min(max(Float(isoValue), fmt.minISO), fmt.maxISO)
-            } else {
-                iso = AVCaptureDevice.currentISO
+            if isoValue == 0 {
+                if #available(iOS 27.0, *) {
+                    if fmt.supportsExposureModeCustom(
+                        lensAperture: AVCaptureDevice.currentLensAperture,
+                        duration: clampedDur,
+                        iso: AVCaptureDevice.autoISO
+                    ) {
+                        setManualEVBiasSnapshot(0.0)
+                        device.setExposureModeCustom(
+                            duration: clampedDur,
+                            iso: AVCaptureDevice.autoISO,
+                            completionHandler: nil
+                        )
+                        return
+                    }
+                }
+
+                // iOS 18–26 或不支持原生自动 ISO 时的等曝光倒易律换算
+                var matchedISO = AVCaptureDevice.currentISO
+                if hasValidISOBounds, let ref = referenceExposure ?? Self.captureExposureSnapshot(from: device) {
+                    let targetSec = CMTimeGetSeconds(clampedDur)
+                    if targetSec.isFinite && targetSec > 1e-6 {
+                        let rawISO = ref.iso * Float(ref.durationSeconds / targetSec) * powf(2.0, -ref.targetOffset)
+                        if rawISO.isFinite && rawISO > 0 {
+                            matchedISO = min(max(rawISO, minISO), maxISO)
+                        }
+                    }
+                }
+                if #available(iOS 27.0, *) {
+                    guard fmt.supportsExposureModeCustom(
+                        lensAperture: AVCaptureDevice.currentLensAperture,
+                        duration: clampedDur,
+                        iso: matchedISO
+                    ) else { return }
+                }
+                setManualEVBiasSnapshot(evBias)
+                device.setExposureModeCustom(duration: clampedDur, iso: matchedISO, completionHandler: nil)
+                return
             }
-            device.setExposureModeCustom(duration: dur, iso: iso, completionHandler: nil)
+
+            guard hasValidISOBounds else { return }
+            let clampedISO = min(max(Float(isoValue), minISO), maxISO)
+            if #available(iOS 27.0, *) {
+                guard fmt.supportsExposureModeCustom(
+                    lensAperture: AVCaptureDevice.currentLensAperture,
+                    duration: clampedDur,
+                    iso: clampedISO
+                ) else { return }
+            }
+            setManualEVBiasSnapshot(evBias)
+            device.setExposureModeCustom(duration: clampedDur, iso: clampedISO, completionHandler: nil)
         } catch {}
     }
 
@@ -1301,35 +1832,75 @@ final class LogCameraController: NSObject, ObservableObject {
     }
 
     private func applyWhiteBalanceOnDevice(_ device: AVCaptureDevice) {
-        guard !device.isAdjustingWhiteBalance else { return }
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
 
             if isWBLocked {
-                if device.isWhiteBalanceModeSupported(.locked) {
+                lockedWBBaseKelvin = nil
+                setSoftwareWBGains(SIMD3<Float>(1.0, 1.0, 1.0))
+                if device.isWhiteBalanceModeSupported(.locked) && device.whiteBalanceMode != .locked {
                     device.whiteBalanceMode = .locked
                 }
                 return
             }
 
             if wbKelvin <= 0 {
-                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                lockedWBBaseKelvin = nil
+                setSoftwareWBGains(SIMD3<Float>(1.0, 1.0, 1.0))
+                if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance)
+                    && device.whiteBalanceMode != .continuousAutoWhiteBalance {
                     device.whiteBalanceMode = .continuousAutoWhiteBalance
                 }
                 return
             }
 
-            guard device.isWhiteBalanceModeSupported(.locked) else { return }
-            let tt = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: min(max(wbKelvin, 2500), 8000), tint: 0)
-            let g = device.deviceWhiteBalanceGains(for: tt)
-            let m = device.maxWhiteBalanceGain
-            let safe = AVCaptureDevice.WhiteBalanceGains(
-                redGain: min(max(g.redGain, 1.0), m),
-                greenGain: min(max(g.greenGain, 1.0), m),
-                blueGain: min(max(g.blueGain, 1.0), m)
-            )
-            device.setWhiteBalanceModeLocked(with: safe, completionHandler: nil)
+            let targetK = min(max(wbKelvin, 2500), 8000)
+
+            // 仅在硬件明确支持自定义白平衡增益（单摄等物理镜头）时调用 setWhiteBalanceModeLocked(with:)
+            if device.isLockingWhiteBalanceWithCustomDeviceGainsSupported
+                && device.isWhiteBalanceModeSupported(.locked) {
+                lockedWBBaseKelvin = nil
+                setSoftwareWBGains(SIMD3<Float>(1.0, 1.0, 1.0))
+                guard !device.isAdjustingWhiteBalance else { return }
+                let m = device.maxWhiteBalanceGain
+                guard m.isFinite && m >= 1.0 else { return }
+                let tt = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: targetK, tint: 0)
+                let g = device.deviceWhiteBalanceGains(for: tt)
+                guard g.redGain.isFinite && g.greenGain.isFinite && g.blueGain.isFinite else { return }
+                let safe = AVCaptureDevice.WhiteBalanceGains(
+                    redGain: min(max(g.redGain, 1.0), m),
+                    greenGain: min(max(g.greenGain, 1.0), m),
+                    blueGain: min(max(g.blueGain, 1.0), m)
+                )
+                device.setWhiteBalanceModeLocked(with: safe, completionHandler: nil)
+                return
+            }
+
+            // 虚拟多摄（builtInTripleCamera 等）禁止传自定义硬件增益：锁定当前硬件白平衡，由 Metal 线性光域执行色温偏移
+            let baseK: Float
+            if let existingBase = lockedWBBaseKelvin {
+                baseK = existingBase
+            } else {
+                var measured: Float = 5200.0
+                let curGains = device.deviceWhiteBalanceGains
+                let maxG = device.maxWhiteBalanceGain
+                if curGains.redGain.isFinite && curGains.greenGain.isFinite && curGains.blueGain.isFinite &&
+                   maxG.isFinite &&
+                   curGains.redGain >= 1.0 && curGains.greenGain >= 1.0 && curGains.blueGain >= 1.0 &&
+                   curGains.redGain <= maxG && curGains.greenGain <= maxG && curGains.blueGain <= maxG {
+                    let ttNow = device.temperatureAndTintValues(for: curGains)
+                    if ttNow.temperature.isFinite {
+                        measured = min(max(ttNow.temperature, 2500.0), 8000.0)
+                    }
+                }
+                lockedWBBaseKelvin = measured
+                baseK = measured
+            }
+            if device.isWhiteBalanceModeSupported(.locked) && device.whiteBalanceMode != .locked {
+                device.whiteBalanceMode = .locked
+            }
+            setSoftwareWBGains(Self.softwareWhiteBalanceGains(fromBaseKelvin: baseK, toTargetKelvin: targetK))
         } catch {}
     }
 
@@ -1584,9 +2155,8 @@ final class LogCameraController: NSObject, ObservableObject {
         let requestedDim = selectedPhotoDimension
         let angle = captureAngle
         var currentParams = params
-        if shutterDenom > 0 || isoValue > 0 {
-            currentParams.filmExposureEV += evBias
-        }
+        currentParams.filmExposureEV += currentManualEVBiasSnapshot()
+        let wbGains = currentSoftwareWBGains()
         let fileFormat = exportFileFormat
         let colorGamut = exportColorGamut
         let dimLimit = exportDimensionLimit
@@ -1674,6 +2244,7 @@ final class LogCameraController: NSObject, ObservableObject {
                                 data: data,
                                 isRaw: isRaw,
                                 params: currentParams,
+                                whiteBalanceGains: wbGains,
                                 fileFormat: fileFormat,
                                 colorGamut: colorGamut,
                                 dimensionLimit: dimLimit,
@@ -1701,6 +2272,7 @@ final class LogCameraController: NSObject, ObservableObject {
         data: Data,
         isRaw: Bool,
         params: SpectralFilmParameters,
+        whiteBalanceGains: SIMD3<Float>,
         fileFormat: ExportFileFormat,
         colorGamut: ExportColorGamut,
         dimensionLimit: ExportDimensionLimit,
@@ -1714,27 +2286,35 @@ final class LogCameraController: NSObject, ObservableObject {
         presetLabel: String
     ) {
         autoreleasepool {
+            // 始终以标准 [0, 1] 曝光基线送入胶片乳剂模拟，避免苹果 HDR 增益图提前抬亮输入造成成片过曝
             let inputCI: CIImage?
+            let rawGainMap: CIImage?
             if isRaw, let rawFilter = CIRAWFilter(imageData: data, identifierHint: UTType.dng.identifier) {
-                rawFilter.extendedDynamicRangeAmount = hdrEnabled ? 1.0 : 0.0
+                rawFilter.extendedDynamicRangeAmount = 0.0
                 inputCI = rawFilter.outputImage
+                rawGainMap = nil
             } else {
-                inputCI = CIImage(data: data, options: [.applyOrientationProperty: true, .expandToHDR: hdrEnabled])
+                inputCI = CIImage(data: data, options: [.applyOrientationProperty: true, .expandToHDR: false])
+                rawGainMap = hdrEnabled
+                    ? CIImage(data: data, options: [.applyOrientationProperty: true, .auxiliaryHDRGainMap: true])
+                    : nil
             }
             guard let rawCI = inputCI,
                   let photoEngine = self.photoEngine,
-                  let developed = photoEngine.renderStillPhoto(
+                  let developedSDR = photoEngine.renderStillPhoto(
                       inputCIImage: rawCI,
                       params: params,
                       outputDisplayP3: colorGamut == .displayP3,
-                      preserveHDR: hdrEnabled
+                      whiteBalanceGains: whiteBalanceGains
                   ) else {
                 finishPhotoCapture(message: String(localized: "Could not process the film look. Try again."))
                 return
             }
 
-            let finalImage = FilmRebatePhotoCompositor.composeAndScale(
-                developedPhoto: developed,
+            let developedHDR = rawGainMap.map { Self.buildSpecularHDRImage(sdrPhoto: developedSDR, gainMap: $0) }
+            let composed = FilmRebatePhotoCompositor.composeAndScale(
+                developedPhoto: developedSDR,
+                hdrPhoto: developedHDR,
                 dimensionLimit: dimensionLimit,
                 style: rebateStyle,
                 orientation: rebateOrientation,
@@ -1742,22 +2322,19 @@ final class LogCameraController: NSObject, ObservableObject {
                 frameNumber: rebateFrame,
                 isMonochrome: isMonochromeFilm
             )
+            let sdrImage = composed.sdr
+            let hdrImage = composed.hdr
 
             guard let outColorSpace = CGColorSpace(name: colorGamut == .displayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB) else {
                 finishPhotoCapture(message: String(localized: "Could not configure the color gamut."))
                 return
             }
 
-            let sdrImage = finalImage.applyingFilter("CIColorClamp", parameters: [
-                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
-                "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
-            ])
-
             var repOptions: [CIImageRepresentationOption: Any] = [
                 CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.96
             ]
-            if hdrEnabled && fileFormat != .tiff16 {
-                repOptions[.hdrImage] = finalImage
+            if hdrEnabled, fileFormat != .tiff16, let hdrImage {
+                repOptions[.hdrImage] = hdrImage
             }
 
             let encodedData: Data?
@@ -1767,12 +2344,13 @@ final class LogCameraController: NSObject, ObservableObject {
             case .jpeg:
                 encodedData = photoCIContext.jpegRepresentation(of: sdrImage, colorSpace: outColorSpace, options: repOptions)
             case .tiff16:
-                let tiffSpace = hdrEnabled
+                let useExtendedHDR = hdrEnabled && hdrImage != nil
+                let tiffSpace = useExtendedHDR
                     ? CGColorSpace(name: colorGamut == .displayP3 ? CGColorSpace.extendedLinearDisplayP3 : CGColorSpace.extendedLinearSRGB)!
                     : outColorSpace
                 encodedData = photoCIContext.tiffRepresentation(
-                    of: hdrEnabled ? finalImage : sdrImage,
-                    format: hdrEnabled ? .RGBAh : .RGBA16,
+                    of: useExtendedHDR ? hdrImage! : sdrImage,
+                    format: useExtendedHDR ? .RGBAh : .RGBA16,
                     colorSpace: tiffSpace,
                     options: [:]
                 )
@@ -1783,8 +2361,8 @@ final class LogCameraController: NSObject, ObservableObject {
                 return
             }
 
-            let outW = Int(round(finalImage.extent.width))
-            let outH = Int(round(finalImage.extent.height))
+            let outW = Int(round(sdrImage.extent.width))
+            let outH = Int(round(sdrImage.extent.height))
             let summary = String(format: NSLocalizedString("Saved %@×%@ · %@", comment: ""), String(outW), String(outH), presetLabel)
 
             PHPhotoLibrary.shared().performChanges({
@@ -1809,6 +2387,73 @@ final class LogCameraController: NSObject, ObservableObject {
                 self?.finishPhotoCapture(message: success ? summary : String(localized: "Could not save. Check Photos access in Settings."))
             })
         }
+    }
+
+    /// 仅在原片存在真实 HDR 极高光且胶片成片已达纸白高光肩部（>0.88 线性）时温和延展至最高 1.35x，中灰与肤色严格保持 +0.00 EV
+    private static func buildSpecularHDRImage(sdrPhoto: CIImage, gainMap: CIImage) -> CIImage {
+        let ext = sdrPhoto.extent
+        guard ext.width > 1, ext.height > 1,
+              gainMap.extent.width > 1, gainMap.extent.height > 1 else {
+            return sdrPhoto
+        }
+
+        let alignedGain = gainMap
+            .transformed(by: CGAffineTransform(translationX: -gainMap.extent.minX, y: -gainMap.extent.minY))
+            .transformed(by: CGAffineTransform(
+                scaleX: ext.width / gainMap.extent.width,
+                y: ext.height / gainMap.extent.height
+            ))
+            .transformed(by: CGAffineTransform(translationX: ext.minX, y: ext.minY))
+            .cropped(to: ext)
+
+        let filmScale: CGFloat = 1.0 / 0.12
+        let filmBias: CGFloat = -0.88 / 0.12
+        let filmLumaRow = CIVector(x: 0.2126 * filmScale, y: 0.7152 * filmScale, z: 0.0722 * filmScale, w: 0)
+        let filmSpecMask = sdrPhoto
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": filmLumaRow,
+                "inputGVector": filmLumaRow,
+                "inputBVector": filmLumaRow,
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                "inputBiasVector": CIVector(x: filmBias, y: filmBias, z: filmBias, w: 0)
+            ])
+            .applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
+            ])
+
+        let gainScale: CGFloat = 1.0 / 0.70
+        let gainBias: CGFloat = -0.30 / 0.70
+        let gainLumaRow = CIVector(x: 0.2126 * gainScale, y: 0.7152 * gainScale, z: 0.0722 * gainScale, w: 0)
+        let gainMask = alignedGain
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": gainLumaRow,
+                "inputGVector": gainLumaRow,
+                "inputBVector": gainLumaRow,
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                "inputBiasVector": CIVector(x: gainBias, y: gainBias, z: gainBias, w: 0)
+            ])
+            .applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
+            ])
+
+        let combinedMask = filmSpecMask.applyingFilter("CIMultiplyCompositing", parameters: [
+            kCIInputBackgroundImageKey: gainMask
+        ]).cropped(to: ext)
+
+        let boosted = sdrPhoto.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 1.35, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: 1.35, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 1.35, w: 0),
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+            "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0)
+        ])
+
+        return boosted.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: sdrPhoto,
+            kCIInputMaskImageKey: combinedMask
+        ]).cropped(to: ext)
     }
 
     private func finishPhotoCapture(message: String) {
@@ -2065,24 +2710,33 @@ extension LogCameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         let w = CVPixelBufferGetWidth(pixelBuffer)
         let h = CVPixelBufferGetHeight(pixelBuffer)
 
-        var isLogFrame = false
+        var transferCurve: CameraTransferCurve = .sRGB
         var isBT2020Frame = false
         var colorSpaceName = "Display P3"
+        let bufferTransfer = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferTransferFunctionKey, nil) as? String
         if let dev = self.videoDevice {
             if dev.activeColorSpace == .appleLog {
-                isLogFrame = true
+                transferCurve = .appleLog
                 isBT2020Frame = true
                 colorSpaceName = "ITU-R BT.2020"
             } else if dev.activeColorSpace == .P3_D65 {
                 colorSpaceName = "Display P3"
+                if bufferTransfer == nil || bufferTransfer == (kCVImageBufferTransferFunction_ITU_R_709_2 as String) {
+                    transferCurve = .ituR709
+                } else {
+                    transferCurve = .sRGB
+                }
             } else {
                 colorSpaceName = "sRGB"
+                transferCurve = (bufferTransfer == (kCVImageBufferTransferFunction_ITU_R_709_2 as String)) ? .ituR709 : .sRGB
             }
         }
-        let colorMeta = FrameColorMetadata(isAppleLog: isLogFrame, isBT2020: isBT2020Frame, inputColorSpaceName: colorSpaceName)
+        let colorMeta = FrameColorMetadata(transferCurve: transferCurve, isBT2020: isBT2020Frame, inputColorSpaceName: colorSpaceName)
 
         paramsLock.lock()
-        let currentParams = paramsSnapshot
+        var currentParams = paramsSnapshot
+        currentParams.filmExposureEV += manualEVBiasSnapshot
+        let currentWBGains = softwareWBGainsSnapshot
         paramsLock.unlock()
 
         recordingLock.lock()
@@ -2123,6 +2777,7 @@ extension LogCameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             sampleBuffer: pixelBuffer,
             colorMeta: colorMeta,
             params: currentParams,
+            whiteBalanceGains: currentWBGains,
             recordingDestinationBuffer: recordDestPB
         ) { [weak self] outTex, _ in
             guard let self else { return }
@@ -2147,11 +2802,13 @@ extension LogCameraController: AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             }
 
             self.frameCountForUI &+= 1
-            if self.frameCountForUI % 18 == 0, let dev = self.videoDevice {
-                let t = max(CMTimeGetSeconds(dev.exposureDuration), 1e-5)
-                let s = Int(round(dev.iso))
+            if self.frameCountForUI % 6 == 0, let dev = self.videoDevice {
+                let rawT = CMTimeGetSeconds(dev.exposureDuration)
+                let t = (rawT.isFinite && rawT > 1e-5) ? rawT : (1.0 / 60.0)
+                let rawISO = dev.iso
+                let s = rawISO.isFinite ? max(Int(round(rawISO)), 1) : 100
                 let denom = max(Int(round(1.0 / t)), 1)
-                let fNum = dev.lensAperture
+                let fNum = dev.lensAperture.isFinite ? dev.lensAperture : 1.8
                 var kVal = 5200
                 let gains = dev.deviceWhiteBalanceGains
                 let maxG = dev.maxWhiteBalanceGain
@@ -2807,7 +3464,7 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
                     if let decoded = self.decodeImportedImages(
                         for: activeItem,
                         wbKelvin: snapshotWB,
-                        preserveHDR: true,
+                        includeHDRGainMap: false,
                         previewMaxEdge: 2400
                     ) {
                         let linExt = decoded.linearImage.extent
@@ -2885,9 +3542,9 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
     private func decodeImportedImages(
         for item: ImportedPhotoItem,
         wbKelvin: Float,
-        preserveHDR: Bool,
+        includeHDRGainMap: Bool,
         previewMaxEdge: CGFloat?
-    ) -> (linearImage: CIImage, displayImage: CIImage, asShotKelvin: Float, rawBaselineLiftEV: Float)? {
+    ) -> (linearImage: CIImage, displayImage: CIImage, hdrGainMap: CIImage?, asShotKelvin: Float, rawBaselineLiftEV: Float)? {
         guard let readableURL = Self.ensureUbiquitousFileAvailable(item.url) else {
             return nil
         }
@@ -2904,7 +3561,7 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
             linearFilter.boostShadowAmount = 0
             linearFilter.localToneMapAmount = 0
             linearFilter.isGamutMappingEnabled = false
-            linearFilter.extendedDynamicRangeAmount = preserveHDR ? 1.0 : 0.0
+            linearFilter.extendedDynamicRangeAmount = 0.0
 
             if let maxEdge = previewMaxEdge {
                 let nativeMax = max(linearFilter.nativeSize.width, linearFilter.nativeSize.height)
@@ -2939,19 +3596,19 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
                 asShotLinFilter.boostShadowAmount = 0
                 asShotLinFilter.localToneMapAmount = 0
                 asShotLinFilter.isGamutMappingEnabled = false
-                asShotLinFilter.extendedDynamicRangeAmount = preserveHDR ? 1.0 : 0.0
+                asShotLinFilter.extendedDynamicRangeAmount = 0.0
                 asShotLinFilter.scaleFactor = calibrationScale
                 let refLin = asShotLinFilter.outputImage ?? linearCI
                 liftEV = measureRawBaselineLiftEV(linearImage: refLin, displayImage: displayCI)
             } else {
                 liftEV = measureRawBaselineLiftEV(linearImage: linearCI, displayImage: displayCI)
             }
-            return (linearCI, displayCI, asShotTemp, liftEV)
+            return (linearCI, displayCI, nil, asShotTemp, liftEV)
         }
 
         let opts: [CIImageOption: Any] = [
             .applyOrientationProperty: true,
-            .expandToHDR: preserveHDR
+            .expandToHDR: false
         ]
         guard var baseCI = CIImage(contentsOf: readableURL, options: opts) else {
             return nil
@@ -2967,6 +3624,10 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
             }
         }
 
+        let gainMap = includeHDRGainMap
+            ? CIImage(contentsOf: readableURL, options: [.applyOrientationProperty: true, .auxiliaryHDRGainMap: true])
+            : nil
+
         let displayCI = baseCI
         var linearCI = baseCI
         if wbKelvin > 0 {
@@ -2978,7 +3639,7 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
                 linearCI = adapted
             }
         }
-        return (linearCI, displayCI, 5200, 0.0)
+        return (linearCI, displayCI, gainMap, 5200, 0.0)
     }
 
     private func measureRawBaselineLiftEV(linearImage: CIImage, displayImage: CIImage) -> Float {
@@ -3090,7 +3751,7 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
                         guard let decoded = self.decodeImportedImages(
                             for: item,
                             wbKelvin: currentWB,
-                            preserveHDR: hdrEnabled,
+                            includeHDRGainMap: hdrEnabled,
                             previewMaxEdge: nil
                         ),
                         let photoEngine = self.photoEngine else {
@@ -3113,18 +3774,21 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
                         var itemParams = baseParams
                         itemParams.filmExposureEV += currentEV + decoded.rawBaselineLiftEV
 
-                        guard var developed = photoEngine.renderStillPhoto(
+                        guard let developedSDR = photoEngine.renderStillPhoto(
                             inputCIImage: decoded.linearImage,
                             params: itemParams,
-                            outputDisplayP3: colorGamut == .displayP3,
-                            preserveHDR: hdrEnabled
+                            outputDisplayP3: colorGamut == .displayP3
                         ) else {
                             return
                         }
 
+                        let developedHDR = decoded.hdrGainMap.map {
+                            Self.buildSpecularHDRImage(sdrPhoto: developedSDR, gainMap: $0)
+                        }
                         let itemFrameNumber = items.count > 1 ? (idx + 1) : singleRebateFrame
-                        developed = FilmRebatePhotoCompositor.composeAndScale(
-                            developedPhoto: developed,
+                        let composed = FilmRebatePhotoCompositor.composeAndScale(
+                            developedPhoto: developedSDR,
+                            hdrPhoto: developedHDR,
                             dimensionLimit: dimLimit,
                             style: rebateStyle,
                             orientation: rebateOrientation,
@@ -3132,6 +3796,8 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
                             frameNumber: itemFrameNumber,
                             isMonochrome: isMonochromeFilm
                         )
+                        let sdrImage = composed.sdr
+                        let hdrImage = composed.hdr
 
                         guard let outColorSpace = CGColorSpace(
                             name: colorGamut == .displayP3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB
@@ -3139,16 +3805,11 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
                             return
                         }
 
-                        let sdrImage = developed.applyingFilter("CIColorClamp", parameters: [
-                            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
-                            "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
-                        ])
-
                         var repOptions: [CIImageRepresentationOption: Any] = [
                             CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.96
                         ]
-                        if hdrEnabled && fileFormat != .tiff16 {
-                            repOptions[.hdrImage] = developed
+                        if hdrEnabled, fileFormat != .tiff16, let hdrImage {
+                            repOptions[.hdrImage] = hdrImage
                         }
 
                         switch fileFormat {
@@ -3166,19 +3827,20 @@ extension LogCameraController: PHPickerViewControllerDelegate, UIDocumentPickerD
                                 options: repOptions
                             )
                         case .tiff16:
-                            let tiffSpace = hdrEnabled
+                            let useExtendedHDR = hdrEnabled && hdrImage != nil
+                            let tiffSpace = useExtendedHDR
                                 ? CGColorSpace(name: colorGamut == .displayP3 ? CGColorSpace.extendedLinearDisplayP3 : CGColorSpace.extendedLinearSRGB)!
                                 : outColorSpace
                             encodedPayload = self.photoCIContext.tiffRepresentation(
-                                of: hdrEnabled ? developed : sdrImage,
-                                format: hdrEnabled ? .RGBAh : .RGBA16,
+                                of: useExtendedHDR ? hdrImage! : sdrImage,
+                                format: useExtendedHDR ? .RGBAh : .RGBA16,
                                 colorSpace: tiffSpace,
                                 options: [:]
                             )
                         }
 
-                        lastWidth = Int(round(developed.extent.width))
-                        lastHeight = Int(round(developed.extent.height))
+                        lastWidth = Int(round(sdrImage.extent.width))
+                        lastHeight = Int(round(sdrImage.extent.height))
                     }
 
                     if let data = encodedPayload {

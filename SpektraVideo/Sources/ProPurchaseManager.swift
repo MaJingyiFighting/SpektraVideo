@@ -19,8 +19,13 @@ final class ProPurchaseManager: ObservableObject {
     @Published private(set) var isLoadingProduct = false
     @Published private(set) var isPurchasing = false
     @Published private(set) var statusMessage: String?
+    @Published private(set) var storefrontRevision: Int = 0
 
+    private var knownStorefrontID: String?
+    private var loadedStorefrontID: String?
     private var updatesTask: Task<Void, Never>?
+    private var storefrontTask: Task<Void, Never>?
+    private var foregroundObserver: NSObjectProtocol?
 
     private init() {
         isProUnlocked = UserDefaults.standard.bool(forKey: Self.cacheKey)
@@ -34,13 +39,58 @@ final class ProPurchaseManager: ObservableObject {
                 }
             }
         }
+        storefrontTask = Task { [weak self] in
+            for await storefront in Storefront.updates {
+                guard let self else { return }
+                await self.handleStorefrontChange(storefront)
+            }
+        }
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.syncStorefrontAndEntitlements()
+            }
+        }
         Task { [weak self] in
-            await self?.refreshEntitlements()
+            await self?.syncStorefrontAndEntitlements()
         }
     }
 
     var displayPrice: String? {
         product?.displayPrice
+    }
+
+    private func handleStorefrontChange(_ storefront: Storefront) async {
+        Self.logger.info("Storefront changed: country=\(storefront.countryCode, privacy: .public) id=\(storefront.id, privacy: .public)")
+        let changed = (knownStorefrontID != nil && knownStorefrontID != storefront.id)
+            || (loadedStorefrontID != nil && loadedStorefrontID != storefront.id)
+        knownStorefrontID = storefront.id
+        if changed {
+            product = nil
+            loadedStorefrontID = nil
+            statusMessage = nil
+            storefrontRevision &+= 1
+        }
+        await refreshEntitlements()
+    }
+
+    func syncStorefrontAndEntitlements() async {
+        let currentStorefront = await Storefront.current
+        let currentID = currentStorefront?.id
+        let changed = (knownStorefrontID != nil && knownStorefrontID != currentID)
+            || (loadedStorefrontID != nil && loadedStorefrontID != currentID)
+        knownStorefrontID = currentID
+        if changed {
+            Self.logger.info("Storefront changed on foreground: cached=\(self.loadedStorefrontID ?? "nil", privacy: .public) current=\(currentID ?? "nil", privacy: .public)")
+            product = nil
+            loadedStorefrontID = nil
+            statusMessage = nil
+            storefrontRevision &+= 1
+        }
+        await refreshEntitlements()
     }
 
     func fetchProduct() async {
@@ -49,17 +99,30 @@ final class ProPurchaseManager: ObservableObject {
         statusMessage = nil
         defer { isLoadingProduct = false }
         do {
+            let currentStorefront = await Storefront.current
+            let currentID = currentStorefront?.id
+            knownStorefrontID = currentID
+            if let loadedStorefrontID, loadedStorefrontID != currentID {
+                product = nil
+                self.loadedStorefrontID = nil
+            }
             let products = try await Product.products(for: [Self.productID])
             if let matched = products.first(where: { $0.id == Self.productID }) {
                 product = matched
-                Self.logger.info("StoreKit product loaded: \(Self.productID, privacy: .public)")
+                loadedStorefrontID = currentID
+                let sfCountry = currentStorefront?.countryCode ?? "unknown"
+                let sfCurrency = currentStorefront?.currency?.identifier ?? "unknown"
+                let prodCurrency = matched.priceFormatStyle.currencyCode
+                Self.logger.info("StoreKit product loaded: \(Self.productID, privacy: .public) price=\(matched.displayPrice, privacy: .public) prodCurrency=\(prodCurrency, privacy: .public) storefront=\(sfCountry, privacy: .public)/\(sfCurrency, privacy: .public)")
             } else {
                 product = nil
+                loadedStorefrontID = nil
                 statusMessage = String(localized: "This purchase is currently unavailable. Please try again later.")
-                Self.logger.error("StoreKit product unavailable: \(Self.productID, privacy: .public)")
+                Self.logger.error("StoreKit product unavailable: \(Self.productID, privacy: .public) storefront=\(currentStorefront?.countryCode ?? "unknown", privacy: .public)")
             }
         } catch {
             product = nil
+            loadedStorefrontID = nil
             statusMessage = error.localizedDescription
             Self.logger.error("StoreKit product request failed: \(String(describing: error), privacy: .private)")
         }
@@ -72,6 +135,7 @@ final class ProPurchaseManager: ObservableObject {
                transaction.productID == Self.productID,
                transaction.revocationDate == nil {
                 unlocked = true
+                Self.logger.info("Active entitlement verified: env=\(transaction.environment.rawValue, privacy: .public) storefront=\(transaction.storefront.countryCode, privacy: .public)")
                 break
             }
         }
@@ -90,18 +154,28 @@ final class ProPurchaseManager: ObservableObject {
         Task {
             defer { isPurchasing = false }
             do {
-                if product == nil {
+                let currentStorefrontID = await Storefront.current?.id
+                if product == nil || loadedStorefrontID != currentStorefrontID {
                     await fetchProduct()
                 }
                 guard let product else { return }
-                let result = try await product.purchase()
+                let result: Product.PurchaseResult
+                if let scene = Self.activeWindowScene() {
+                    result = try await product.purchase(confirmIn: scene)
+                } else {
+                    result = try await product.purchase()
+                }
                 switch result {
                 case .success(let verification):
                     switch verification {
                     case .verified(let transaction):
                         await transaction.finish()
+                        guard transaction.productID == Self.productID, transaction.revocationDate == nil else {
+                            await refreshEntitlements()
+                            return
+                        }
                         setUnlocked(true)
-                        Self.logger.info("StoreKit purchase verified: \(Self.productID, privacy: .public)")
+                        Self.logger.info("StoreKit purchase verified: \(Self.productID, privacy: .public) env=\(transaction.environment.rawValue, privacy: .public) storefront=\(transaction.storefront.countryCode, privacy: .public)")
                         onSuccess?()
                     case .unverified(_, let error):
                         statusMessage = String(localized: "Could not verify the purchase.")
@@ -120,6 +194,11 @@ final class ProPurchaseManager: ObservableObject {
                 Self.logger.error("StoreKit purchase failed: \(String(describing: error), privacy: .private)")
             }
         }
+    }
+
+    private static func activeWindowScene() -> UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
     }
 
     func restore(onSuccess: (() -> Void)? = nil) {
@@ -167,10 +246,8 @@ struct ProPaywallModalView: View {
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 26)
         }
-        .task {
-            if purchaseManager.product == nil {
-                await purchaseManager.fetchProduct()
-            }
+        .task(id: purchaseManager.storefrontRevision) {
+            await purchaseManager.fetchProduct()
         }
     }
 

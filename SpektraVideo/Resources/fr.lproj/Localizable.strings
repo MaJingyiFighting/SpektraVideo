@@ -115,6 +115,7 @@
 "Shutter Speed" = "Vitesse";
 "Standard" = "Standard";
 "Stop recording before switching cameras." = "Arrêtez l’enregistrement avant de changer.";
+"Stop recording before using manual ISO or shutter." = "Arrêtez l’enregistrement pour l’exposition manuelle.";
 "Switched to %@ export settings" = "Export réglé sur « %@ »";
 "This camera does not support photo capture." = "Cet objectif ne prend pas en charge la photo.";
 "This camera does not support this RAW format." = "Format RAW non pris en charge par cet objectif.";
@@ -165,3 +166,25 @@
 "135 Sprocket & 120 Film Borders" = "Bordures 135 perforées & film 120";
 "Live viewfinder framing, photo capture, and imported RAW prints." = "Visée en direct, prise de vue photo et tirages RAW importés.";
 "All paid feature source code is free on %@. On a tight budget, build from source — or purchase directly to support the open-source developer." = "Le code source des fonctions Pro est libre sur %@. Budget limité ? Compilez-le vous-même, ou achetez directement pour soutenir le développeur open source.";
+"Previous Crash Detected" = "Fermeture inattendue détectée";
+"Share Report" = "Partager le rapport";
+"Not Now" = "Plus tard";
+"Share an anonymous diagnostic report to help fix this issue. It includes device model, camera settings, and crash log only—no photos or personal data." = "Partagez un rapport de diagnostic anonyme pour aider à corriger ce problème. Il ne contient que le modèle d'appareil, les réglages caméra et le journal d'erreur, sans photo ni donnée personnelle.";
+
+"Cinema Negative" = "Cinéma";
+"Presets" = "Préréglages";
+"Save Look Preset" = "Enregistrer le préréglage";
+"Preset Name" = "Nom du préréglage";
+"Save" = "Enregistrer";
+"Cancel" = "Annuler";
+"Saves the current film, paper, diffusion, grain, and tone settings." = "Enregistre le film, le papier, la diffusion, le grain et la tonalité actuels.";
+"Rename Preset" = "Renommer le préréglage";
+"No Saved Presets" = "Aucun préréglage";
+"Save your current film, paper, and adjustments for quick switching." = "Enregistrez votre film, papier et réglages pour basculer rapidement.";
+"Save Preset" = "Enregistrer";
+"Update with Current Look" = "Mettre à jour avec les réglages actuels";
+"Rename" = "Renommer";
+"Delete" = "Supprimer";
+"Saved preset \"%@\"" = "Préréglage « %@ » enregistré";
+"Updated preset \"%@\"" = "Préréglage « %@ » mis à jour";
+"Deleted preset \"%@\"" = "Préréglage « %@ » supprimé";

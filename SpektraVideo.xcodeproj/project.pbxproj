@@ -36,6 +36,8 @@ AA0000000000000000000001 = {isa = PBXBuildFile; fileRef = AA00000000000000000000
 		100000000000000000000026 /* ProPurchaseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* ProPurchaseManager.swift */; };
 		100000000000000000000027 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000027 /* Assets.xcassets */; };
 		100000000000000000000029 /* FilmRebateBorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000029 /* FilmRebateBorder.swift */; };
+		100000000000000000000030 /* CrashDiagnosticsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000030 /* CrashDiagnosticsManager.swift */; };
+		100000000000000000000031 /* LookPresetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000031 /* LookPresetStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -82,6 +84,8 @@ AA0000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.pli
 		200000000000000000000026 /* ProPurchaseManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/ProPurchaseManager.swift"; sourceTree = "<group>"; };
 		200000000000000000000027 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = "SpektraVideo/Resources/Assets.xcassets"; sourceTree = "<group>"; };
 		200000000000000000000029 /* FilmRebateBorder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/FilmRebateBorder.swift"; sourceTree = "<group>"; };
+		200000000000000000000030 /* CrashDiagnosticsManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/CrashDiagnosticsManager.swift"; sourceTree = "<group>"; };
+		200000000000000000000031 /* LookPresetStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "SpektraVideo/Sources/LookPresetStore.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -141,6 +145,8 @@ AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA000000000000000
 				200000000000000000000025 /* spectral.cpp */,
 				200000000000000000000026 /* ProPurchaseManager.swift */,
 				200000000000000000000029 /* FilmRebateBorder.swift */,
+				200000000000000000000030 /* CrashDiagnosticsManager.swift */,
+				200000000000000000000031 /* LookPresetStore.swift */,
 				200000000000000000000027 /* Assets.xcassets */,
 			);
 			sourceTree = "<group>";
@@ -232,6 +238,8 @@ AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA000000000000000
 				100000000000000000000006 /* SpectralDatabaseGenerated.swift in Sources */,
 				100000000000000000000026 /* ProPurchaseManager.swift in Sources */,
 				100000000000000000000029 /* FilmRebateBorder.swift in Sources */,
+				100000000000000000000030 /* CrashDiagnosticsManager.swift in Sources */,
+				100000000000000000000031 /* LookPresetStore.swift in Sources */,
 				100000000000000000000010 /* SpektraCoreBridge.cpp in Sources */,
 				100000000000000000000011 /* blob.cpp in Sources */,
 				100000000000000000000012 /* cam16.cpp in Sources */,
@@ -353,7 +361,7 @@ AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA000000000000000
 			buildSettings = {
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -375,7 +383,7 @@ AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA000000000000000
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.1.2;
+				MARKETING_VERSION = 1.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = app.spektravideo.cam;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "SpektraVideo/Sources/SpektraVideo-Bridging-Header.h";
@@ -390,7 +398,7 @@ AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA000000000000000
 			buildSettings = {
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -412,7 +420,7 @@ AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA000000000000000
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.1.2;
+				MARKETING_VERSION = 1.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = app.spektravideo.cam;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "SpektraVideo/Sources/SpektraVideo-Bridging-Header.h";
@@ -427,7 +435,7 @@ AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA000000000000000
 			buildSettings = {
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -449,7 +457,7 @@ AA0000000000000000000002 = {isa = PBXVariantGroup; children = (AA000000000000000
 				INFOPLIST_KEY_UIStatusBarHidden = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				MARKETING_VERSION = 1.1.2;
+				MARKETING_VERSION = 1.1.6;
 				PRODUCT_BUNDLE_IDENTIFIER = app.spektravideo.cam;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "SpektraVideo/Sources/SpektraVideo-Bridging-Header.h";

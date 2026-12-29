@@ -5,14 +5,16 @@
 A real-time spectral film and darkroom print camera for iPhone. Point the lens, pick a film stock and a darkroom paper, and record 10-bit Apple Log video or 48 MP RAW still photographs developed through an 81-wavelength physical emulsion pipeline in real time.
 
 <p align="center">
-  <img src="screenshots/Screenshot_English.png" width="280" alt="SpektraVideo main viewfinder" />
-  <img src="screenshots/apple_log_split_compare.png" width="280" alt="10-bit Apple Log split comparison" />
-  <img src="screenshots/darkroom_films_papers.png" width="280" alt="25 film stocks and 9 print media" />
+  <img src="screenshots/Screenshot_English.png" width="210" alt="SpektraVideo main viewfinder" />
+  <img src="screenshots/apple_log_split_compare.png" width="210" alt="10-bit Apple Log split comparison" />
+  <img src="screenshots/darkroom_films_papers.png" width="210" alt="Stills and cinema film stocks with 9 darkroom print media" />
+  <img src="screenshots/look_presets.png" width="210" alt="Custom film look presets" />
 </p>
 
 - **Spectral, not a static cube LUT.** Light is traced across 81 wavelengths (380 nm – 780 nm, 5 nm step) through the film's spectral sensitivities, characteristic density curves, DIR (Development Inhibitor Releasing) interlayer couplers, and the enlarger's dichroic filter pack onto RA-4 / motion-picture print stock.
 - **10-bit Apple Log video & 48 MP RAW stills.** Captures `kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange` (`x420`) 10-bit Apple Log video up to 4K 60 fps and native 4:3 12 MP / 24 MP / 48 MP Apple ProRAW, Bayer RAW (DNG) and HEIF photographs.
-- **25 film stocks × 9 darkroom print media.** Includes 17 color negative stocks (Kodak Portra 160/400/800, Gold 200, Ultramax 400, Ektar 100, Fujifilm Pro 400H, C200, Superia X-Tra 400, CineStill 800T, Vision3 50D/200T/250D/500T), 4 color reversal slide stocks (Velvia 100, Provia 100F, Ektachrome 100, Kodachrome 64), and 4 B&W stocks (Tri-X 400, HP5 Plus 400, T-Max 100, Acros 100 II) paired with Kodak Endura, Fujifilm Crystal Archive Type II, Kodak Vision 2383 / Premier 2393, and Ilford Multigrade IV RC (grades 00–5).
+- **25 film stocks × 9 darkroom print media.** Clearly separated into 12 still color negative stocks (Kodak Portra 160/400/800, Gold 200, Ultramax 400, Ektar 100, Fujifilm Pro 400H, C200, Superia X-Tra 400, CineStill 800T), 5 motion-picture negative stocks (Kodak Vision3 50D/200T/250D/500T, Verita 200D), 4 color reversal slide stocks (Velvia 100, Provia 100F, Ektachrome 100, Kodachrome 64), and 4 B&W stocks (Tri-X 400, HP5 Plus 400, T-Max 100, Acros 100 II) paired with Kodak Endura, Fujifilm Crystal Archive Type II, Kodak Vision 2383 / Premier 2393, and Ilford Multigrade IV RC (grades 00–5).
+- **Custom look presets.** Save any combination of film stock, print paper, diffusion filter, halation, grain, and darkroom tone adjustments as a local preset for one-tap switching across photo, video, and RAW import workflows. Long-press any preset to update, rename, or delete it.
 - **Physical optical diffusion filters.** Three-stage cascaded GPU scattering models **Black Pro-Mist**, **Glimmerglass**, **Classic Pro-Mist**, and **CineBloom** in commercial grades `1/8`, `1/4`, `1/2`, `1`, and `2`, alongside exposure-domain red/amber halation return and dye-coupled film grain.
 - **120 Hz magnetic detent dials.** Hardware-inspired arc zoom wheel (13 mm / 24 mm / 28 mm / 35 mm / 48 mm / 120 mm / 200 mm) and magnetic tick wheels for shutter speed, ISO, exposure compensation, Kelvin white balance, and split-screen Apple Log comparison with CoreHaptics feedback.
 - **Dual-track recording & platform master presets.** Optionally record the untouched 10-bit Apple Log master alongside the developed film video, or export directly with bitrate and color-space profiles tailored for Xiaohongshu, WeChat Moments, Weibo, Qzone, Instagram, TikTok, and Threads.
@@ -23,7 +25,8 @@ A real-time spectral film and darkroom print camera for iPhone. Point the lens, 
 
 | Category | Stocks |
 |---|---|
-| **Color Negative (17)** | Kodak Portra 160 · Kodak Portra 400 · Kodak Portra 800 · Kodak Portra 800 (+1 / +2 Push) · Kodak Gold 200 · Kodak Ultramax 400 · Kodak Ektar 100 · Kodak Verita 200D · Fujifilm Pro 400H · Fujifilm C200 · Fujifilm Superia X-Tra 400 · CineStill 800T · Kodak Vision3 500T · Kodak Vision3 250D · Kodak Vision3 200T · Kodak Vision3 50D |
+| **Color Negative — Stills (12)** | Kodak Portra 160 · Kodak Portra 400 · Kodak Portra 800 · Kodak Portra 800 (+1 / +2 Push) · Kodak Gold 200 · Kodak Ultramax 400 · Kodak Ektar 100 · Fujifilm Pro 400H · Fujifilm C200 · Fujifilm Superia X-Tra 400 · CineStill 800T |
+| **Cinema Negative — Motion Picture (5)** | Kodak Vision3 500T · Kodak Vision3 250D · Kodak Vision3 200T · Kodak Vision3 50D · Kodak Verita 200D |
 | **Slide / Reversal (4)** | Fujifilm Velvia 100 · Fujifilm Provia 100F · Kodak Ektachrome 100 · Kodak Kodachrome 64 |
 | **Black & White (4)** | Kodak Tri-X 400 · Ilford HP5 Plus 400 · Kodak T-Max 100 · Fujifilm Neopan Acros 100 II |
 

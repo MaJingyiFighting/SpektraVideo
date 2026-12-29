@@ -1137,26 +1137,36 @@ struct FilmRebateImprintSheet: View {
 enum FilmRebatePhotoCompositor {
     static func composeAndScale(
         developedPhoto: CIImage,
+        hdrPhoto: CIImage? = nil,
         dimensionLimit: ExportDimensionLimit,
         style: FilmRebateStyle,
         orientation: FilmRebateOrientation = .horizontal,
         filmName: String,
         frameNumber: Int,
         isMonochrome: Bool
-    ) -> CIImage {
+    ) -> (sdr: CIImage, hdr: CIImage?) {
         let alignedPhoto = developedPhoto.transformed(by: CGAffineTransform(
             translationX: -developedPhoto.extent.minX,
             y: -developedPhoto.extent.minY
         ))
+        let alignedHDR = hdrPhoto.map { image in
+            image.transformed(by: CGAffineTransform(
+                translationX: -image.extent.minX,
+                y: -image.extent.minY
+            ))
+        }
         let origW = alignedPhoto.extent.width
         let origH = alignedPhoto.extent.height
-        guard origW > 1, origH > 1 else { return alignedPhoto }
+        guard origW > 1, origH > 1 else { return (alignedPhoto, alignedHDR) }
 
         // 无边框模式：保持原有等比限宽逻辑
         guard style != .none else {
             let scale = dimensionLimit.scale(for: CGSize(width: origW, height: origH))
-            guard scale < 0.999 else { return alignedPhoto }
-            return scaleCIImage(alignedPhoto, scale: scale)
+            guard scale < 0.999 else { return (alignedPhoto, alignedHDR) }
+            return (
+                scaleCIImage(alignedPhoto, scale: scale),
+                alignedHDR.map { scaleCIImage($0, scale: scale) }
+            )
         }
 
         let isHorizontalStrip = (orientation == .horizontal)
@@ -1169,6 +1179,7 @@ enum FilmRebatePhotoCompositor {
         // 按含边框后的成片总尺寸计算平台限宽缩放，确保微信朋友圈（短边 1080）与小红书（长边 2560）最终像素严格合规
         let scale = dimensionLimit.scale(for: CGSize(width: rawCanvasW, height: rawCanvasH))
         let scaledPhoto = scale < 0.999 ? scaleCIImage(alignedPhoto, scale: scale) : alignedPhoto
+        let scaledHDR = alignedHDR.map { scale < 0.999 ? scaleCIImage($0, scale: scale) : $0 }
         let photoW = max(scaledPhoto.extent.width.rounded(), 2.0)
         let photoH = max(scaledPhoto.extent.height.rounded(), 2.0)
 
@@ -1189,30 +1200,18 @@ enum FilmRebatePhotoCompositor {
         ) ?? CIColor(red: 0.0027, green: 0.0027, blue: 0.0034, alpha: 1.0)
         let baseCanvas = CIImage(color: baseCIColor).cropped(to: canvasRect)
 
-        // 将未裁剪动态范围的原片平移至片门中心，并用圆角矩形蒙版柔化片门四角（全程 GPU 保留 16-bit 与 HDR 高光）
-        let placedPhoto = scaledPhoto
-            .cropped(to: CGRect(x: 0, y: 0, width: photoW, height: photoH))
-            .transformed(by: CGAffineTransform(translationX: rebateH, y: rebateV))
-
         let activeBand = isHorizontalStrip ? rebateV : rebateH
         let u = max(activeBand / style.referenceBandPoints, 0.25)
         let gateRect = CGRect(x: rebateH, y: rebateV, width: photoW, height: photoH)
 
-        var composite: CIImage
         let rrGen = CIFilter.roundedRectangleGenerator()
         rrGen.extent = gateRect
         rrGen.radius = Float(2.0 * u)
         rrGen.color = CIColor.white
-        if let gateMask = rrGen.outputImage?.cropped(to: canvasRect) {
-            composite = placedPhoto.applyingFilter("CIBlendWithMask", parameters: [
-                kCIInputBackgroundImageKey: baseCanvas,
-                kCIInputMaskImageKey: gateMask
-            ]).cropped(to: canvasRect)
-        } else {
-            composite = placedPhoto.composited(over: baseCanvas).cropped(to: canvasRect)
-        }
+        let gateMask = rrGen.outputImage?.cropped(to: canvasRect)
 
-        // 仅光栅化两条片基窄条，矢量齿孔/边字 100% 锐利且内存极低
+        // 仅光栅化一次两条片基窄条，SDR 与 HDR 共用同一组矢量片基
+        var bandOverlays: [CIImage] = []
         if isHorizontalStrip {
             let isNarrowEdge = photoW <= photoH * 1.05
             let stripWInt = max(Int(canvasW), 2)
@@ -1229,9 +1228,10 @@ enum FilmRebatePhotoCompositor {
                     isNarrowEdge: isNarrowEdge
                 )
             }) {
-                let topCI = CIImage(cgImage: topCG, options: [.colorSpace: srgbSpace])
-                    .transformed(by: CGAffineTransform(translationX: 0, y: canvasH - CGFloat(bandHInt)))
-                composite = topCI.composited(over: composite)
+                bandOverlays.append(
+                    CIImage(cgImage: topCG, options: [.colorSpace: srgbSpace])
+                        .transformed(by: CGAffineTransform(translationX: 0, y: canvasH - CGFloat(bandHInt)))
+                )
             }
 
             if let botCG = renderBandCGImage(width: stripWInt, height: bandHInt, colorSpace: srgbSpace, draw: { ctx in
@@ -1245,8 +1245,7 @@ enum FilmRebatePhotoCompositor {
                     isMonochrome: isMonochrome
                 )
             }) {
-                let botCI = CIImage(cgImage: botCG, options: [.colorSpace: srgbSpace])
-                composite = botCI.composited(over: composite)
+                bandOverlays.append(CIImage(cgImage: botCG, options: [.colorSpace: srgbSpace]))
             }
         } else {
             let isNarrowEdge = photoH <= photoW * 1.05
@@ -1263,8 +1262,7 @@ enum FilmRebatePhotoCompositor {
                     isMonochrome: isMonochrome
                 )
             }) {
-                let leftCI = CIImage(cgImage: leftCG, options: [.colorSpace: srgbSpace])
-                composite = leftCI.composited(over: composite)
+                bandOverlays.append(CIImage(cgImage: leftCG, options: [.colorSpace: srgbSpace]))
             }
 
             if let rightCG = renderBandCGImage(width: bandWInt, height: stripHInt, colorSpace: srgbSpace, draw: { ctx in
@@ -1279,13 +1277,36 @@ enum FilmRebatePhotoCompositor {
                     isNarrowEdge: isNarrowEdge
                 )
             }) {
-                let rightCI = CIImage(cgImage: rightCG, options: [.colorSpace: srgbSpace])
-                    .transformed(by: CGAffineTransform(translationX: canvasW - CGFloat(bandWInt), y: 0))
-                composite = rightCI.composited(over: composite)
+                bandOverlays.append(
+                    CIImage(cgImage: rightCG, options: [.colorSpace: srgbSpace])
+                        .transformed(by: CGAffineTransform(translationX: canvasW - CGFloat(bandWInt), y: 0))
+                )
             }
         }
 
-        return composite.cropped(to: canvasRect)
+        func applyRebate(to photo: CIImage) -> CIImage {
+            let placed = photo
+                .cropped(to: CGRect(x: 0, y: 0, width: photoW, height: photoH))
+                .transformed(by: CGAffineTransform(translationX: rebateH, y: rebateV))
+            var composite: CIImage
+            if let gateMask {
+                composite = placed.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: baseCanvas,
+                    kCIInputMaskImageKey: gateMask
+                ]).cropped(to: canvasRect)
+            } else {
+                composite = placed.composited(over: baseCanvas).cropped(to: canvasRect)
+            }
+            for band in bandOverlays {
+                composite = band.composited(over: composite)
+            }
+            return composite.cropped(to: canvasRect)
+        }
+
+        return (
+            sdr: applyRebate(to: scaledPhoto),
+            hdr: scaledHDR.map { applyRebate(to: $0) }
+        )
     }
 
     private static func scaleCIImage(_ image: CIImage, scale: CGFloat) -> CIImage {

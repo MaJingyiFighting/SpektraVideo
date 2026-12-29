@@ -115,6 +115,7 @@
 "Shutter Speed" = "シャッター速度";
 "Standard" = "標準";
 "Stop recording before switching cameras." = "録画中はカメラを切り替えられません";
+"Stop recording before using manual ISO or shutter." = "手動露出に切り替える前に録画を停止してください";
 "Switched to %@ export settings" = "「%@」向け書き出し設定に切り替えました";
 "This camera does not support photo capture." = "このレンズは写真撮影に対応していません";
 "This camera does not support this RAW format." = "このレンズはこの RAW 形式に対応していません";
@@ -165,3 +166,25 @@
 "135 Sprocket & 120 Film Borders" = "135 パーフォレーション・120 フィルム枠";
 "Live viewfinder framing, photo capture, and imported RAW prints." = "ライブビュー構図・写真撮影・RAW読み込み現像に対応";
 "All paid feature source code is free on %@. On a tight budget, build from source — or purchase directly to support the open-source developer." = "有料機能のソースコードはすべて %@ で無料公開中。ご予算に応じて自己ビルドも可能ですが、ぜひご購入でオープンソース開発をご支援ください。";
+"Previous Crash Detected" = "前回の予期しない終了を検出しました";
+"Share Report" = "診断レポートを共有";
+"Not Now" = "今はしない";
+"Share an anonymous diagnostic report to help fix this issue. It includes device model, camera settings, and crash log only—no photos or personal data." = "問題修正のため匿名の診断レポートを共有できます。機種・カメラ設定・クラッシュ記録のみを含み、写真や個人情報は含まれません。";
+
+"Cinema Negative" = "シネマ";
+"Presets" = "プリセット";
+"Save Look Preset" = "プリセットを保存";
+"Preset Name" = "プリセット名";
+"Save" = "保存";
+"Cancel" = "キャンセル";
+"Saves the current film, paper, diffusion, grain, and tone settings." = "現在のフィルム・印画紙・拡散・粒子・階調の設定を保存します。";
+"Rename Preset" = "プリセット名を変更";
+"No Saved Presets" = "保存済みのプリセットはありません";
+"Save your current film, paper, and adjustments for quick switching." = "現在のフィルム・印画紙・設定を保存して素早く切り替えられます。";
+"Save Preset" = "保存する";
+"Update with Current Look" = "現在の設定で上書き";
+"Rename" = "名前を変更";
+"Delete" = "削除";
+"Saved preset \"%@\"" = "プリセット「%@」を保存しました";
+"Updated preset \"%@\"" = "プリセット「%@」を更新しました";
+"Deleted preset \"%@\"" = "プリセット「%@」を削除しました";

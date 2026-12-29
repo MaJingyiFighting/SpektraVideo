@@ -5,14 +5,16 @@
 iPhone 上的实时光谱胶片与暗房相纸摄影机。选定胶卷与放大相纸，以 81 个波长的物理感光与化学显影管线，实时拍摄 10-bit Apple Log 视频与 4800 万像素 RAW 照片。
 
 <p align="center">
-  <img src="screenshots/Screenshot_ZH_HANS.png" width="280" alt="SpektraVideo 主取景器界面" />
-  <img src="screenshots/apple_log_split_compare.png" width="280" alt="10-bit Apple Log 实时分屏对比" />
-  <img src="screenshots/darkroom_films_papers.png" width="280" alt="25 款胶卷与 9 款暗房相纸" />
+  <img src="screenshots/Screenshot_ZH_HANS.png" width="210" alt="SpektraVideo 主取景器界面" />
+  <img src="screenshots/apple_log_split_compare_zh.png" width="210" alt="10-bit Apple Log 实时分屏对比" />
+  <img src="screenshots/darkroom_films_papers_zh.png" width="210" alt="静态与电影胶卷分区及 9 款暗房相纸" />
+  <img src="screenshots/look_presets_zh.png" width="210" alt="自定义胶片风格预设" />
 </p>
 
 - **81 波长光谱计算，不是静态 LUT。** 光线在 380 nm – 780 nm（5 nm 步进）的 81 个光谱波段上穿过胶片各感光层、特征密度曲线、DIR（显影抑制剂释放）层间耦合矩阵与放大机双色滤光片，投射到 RA-4 彩色相纸或电影拷贝正片上完成显影。
 - **10-bit Apple Log 视频与 4800 万像素原生 4:3 拍照。** 支持录制最高 4K 60 fps 的 `x420` 10-bit Apple Log 视频（HEVC 50/100 Mbps 及 Apple ProRes 422），以及 12MP / 24MP / 48MP 的 Apple ProRAW、Bayer RAW（DNG）与 HEIF 静态照片。
-- **25 款实测胶卷 × 9 款暗房冲印介质。** 涵盖 17 款彩色负片（Kodak Portra 160/400/800、Gold 200、Ultramax 400、Ektar 100、Fujifilm Pro 400H、C200、X-Tra 400、CineStill 800T、Vision3 50D/200T/250D/500T）、4 款彩色反转片（Velvia 100、Provia 100F、Ektachrome 100、Kodachrome 64）与 4 款黑白负片（Tri-X 400、HP5 Plus 400、T-Max 100、Acros 100 II），可任意配对 Kodak Endura、Fujifilm Crystal Archive II、Kodak Vision 2383 / 2393 电影拷贝片及 Ilford Multigrade IV RC（00–5 号可变反差号数）。
+- **25 款实测胶卷 × 9 款暗房冲印介质。** 清晰划分为 12 款静态彩色负片（Kodak Portra 160/400/800、Gold 200、Ultramax 400、Ektar 100、Fujifilm Pro 400H、C200、X-Tra 400、CineStill 800T）、5 款电影彩色负片（Kodak Vision3 50D/200T/250D/500T、Verita 200D）、4 款彩色反转片（Velvia 100、Provia 100F、Ektachrome 100、Kodachrome 64）与 4 款黑白负片（Tri-X 400、HP5 Plus 400、T-Max 100、Acros 100 II），可自由配对 Kodak Endura、Fujifilm Crystal Archive II、Kodak Vision 2383 / 2393 电影拷贝片及 Ilford Multigrade IV RC（00–5 号可变反差号数）。
+- **自定义风格预设。** 将常用的胶卷、相纸、柔光滤镜、高光光晕、银盐颗粒与暗房影调组合一键保存为个人预设，拍照、录像与 RAW 导入冲印均可随时切换；长按预设卡片可覆盖更新、重命名或删除，全部本机离线存储。
 - **物理镜头柔光滤镜与片基反光光晕。** 基于三级级联 GPU 光学散射核模拟 **Black Pro-Mist（黑柔）**、**Glimmerglass（闪耀柔）**、**Classic Pro-Mist（经典白柔）** 与 **CineBloom（电影柔）** 四大柔光镜族（`1/8, 1/4, 1/2, 1, 2` 五档强度），并还原防光晕层去除后的高光红橙散射（Halation）与成色剂耦合胶片颗粒。
 - **120 Hz 磁力刻度波轮。** 提供多焦段弧形变焦轮盘（13 mm / 24 mm / 28 mm / 35 mm / 48 mm / 120 mm / 200 mm）与快门、感光度、曝光补偿、色温及 Apple Log 实时分屏对比拨轮，配合 CoreHaptics 机械刻度震动反馈。
 - **双轨原片同存与平台直出规格。** 支持在录制冲印成片的同时保存 10-bit Apple Log 原始底片，并提供针对小红书、微信朋友圈、微博、QQ空间、Instagram、TikTok 与 Threads 的防二次压制导出预设。
@@ -23,7 +25,8 @@ iPhone 上的实时光谱胶片与暗房相纸摄影机。选定胶卷与放大�
 
 | 类别 | 胶卷型号 |
 |---|---|
-| **彩色负片（17 款）** | Kodak Portra 160 · Kodak Portra 400 · Kodak Portra 800 · Kodak Portra 800 (+1 / +2 迫冲) · Kodak Gold 200 · Kodak Ultramax 400 · Kodak Ektar 100 · Kodak Verita 200D · Fujifilm Pro 400H · Fujifilm C200 · Fujifilm Superia X-Tra 400 · CineStill 800T · Kodak Vision3 500T · Kodak Vision3 250D · Kodak Vision3 200T · Kodak Vision3 50D |
+| **静态彩色负片（12 款）** | Kodak Portra 160 · Kodak Portra 400 · Kodak Portra 800 · Kodak Portra 800 (+1 / +2 迫冲) · Kodak Gold 200 · Kodak Ultramax 400 · Kodak Ektar 100 · Fujifilm Pro 400H · Fujifilm C200 · Fujifilm Superia X-Tra 400 · CineStill 800T |
+| **电影彩色负片（5 款）** | Kodak Vision3 500T · Kodak Vision3 250D · Kodak Vision3 200T · Kodak Vision3 50D · Kodak Verita 200D |
 | **彩色反转片（4 款）** | Fujifilm Velvia 100 · Fujifilm Provia 100F · Kodak Ektachrome 100 · Kodak Kodachrome 64 |
 | **黑白负片（4 款）** | Kodak Tri-X 400 · Ilford HP5 Plus 400 · Kodak T-Max 100 · Fujifilm Neopan Acros 100 II |
 

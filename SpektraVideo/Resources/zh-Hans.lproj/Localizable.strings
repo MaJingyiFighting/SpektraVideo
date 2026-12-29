@@ -115,6 +115,7 @@
 "Shutter Speed" = "快门速度";
 "Standard" = "标准";
 "Stop recording before switching cameras." = "录制中不可切换前后摄像头";
+"Stop recording before using manual ISO or shutter." = "请先停止录制再切换手动曝光";
 "Switched to %@ export settings" = "已切换至「%@」无损直发规格";
 "This camera does not support photo capture." = "当前镜头不支持照片拍摄";
 "This camera does not support this RAW format." = "当前镜头不支持该 RAW 格式";
@@ -165,3 +166,25 @@
 "135 Sprocket & 120 Film Borders" = "135 齿孔与 120 胶片边框";
 "Live viewfinder framing, photo capture, and imported RAW prints." = "实时取景构图、拍照直出与导入照片冲印";
 "All paid feature source code is free on %@. On a tight budget, build from source — or purchase directly to support the open-source developer." = "全部付费功能源码已在 %@ 免费开放。若预算有限，可自行编译安装；欢迎您直接购买，支持开源开发者。";
+"Previous Crash Detected" = "检测到上次意外退出";
+"Share Report" = "分享诊断报告";
+"Not Now" = "暂不";
+"Share an anonymous diagnostic report to help fix this issue. It includes device model, camera settings, and crash log only—no photos or personal data." = "可分享一份匿名诊断报告帮助定位修复。报告仅含机型、相机参数与崩溃记录，不含照片或任何个人隐私。";
+
+"Cinema Negative" = "电影负片";
+"Presets" = "预设";
+"Save Look Preset" = "保存风格预设";
+"Preset Name" = "预设名称";
+"Save" = "保存";
+"Cancel" = "取消";
+"Saves the current film, paper, diffusion, grain, and tone settings." = "保存当前的胶卷、相纸、柔光、颗粒与影调参数。";
+"Rename Preset" = "重命名预设";
+"No Saved Presets" = "尚未保存风格预设";
+"Save your current film, paper, and adjustments for quick switching." = "保存当前的胶卷、相纸与参数组合，拍摄时一键切换。";
+"Save Preset" = "保存当前";
+"Update with Current Look" = "更新为当前参数";
+"Rename" = "重命名";
+"Delete" = "删除";
+"Saved preset \"%@\"" = "已保存预设「%@」";
+"Updated preset \"%@\"" = "已更新预设「%@」";
+"Deleted preset \"%@\"" = "已删除预设「%@」";

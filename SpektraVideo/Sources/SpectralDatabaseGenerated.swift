@@ -2,8 +2,21 @@ import Foundation
 
 enum FilmCategory: String, CaseIterable {
     case colorNegative = "彩色负片"
+    case cinemaNegative = "电影负片"
     case slidePositive = "彩色反转片"
     case blackAndWhite = "黑白负片"
+
+    var isCinema: Bool {
+        self == .cinemaNegative
+    }
+
+    var supportsPrintPaper: Bool {
+        self == .colorNegative || self == .cinemaNegative
+    }
+
+    var supportsColorPrintFilters: Bool {
+        self == .colorNegative || self == .cinemaNegative
+    }
 }
 
 struct FilmStockItem: Identifiable, Equatable {
@@ -13,6 +26,10 @@ struct FilmStockItem: Identifiable, Equatable {
     let category: FilmCategory
     let iso: Int
     let defaultPaperId: String
+
+    var isCinema: Bool {
+        category.isCinema
+    }
 }
 
 struct PrintMediumItem: Identifiable, Equatable {
@@ -24,9 +41,9 @@ struct PrintMediumItem: Identifiable, Equatable {
 }
 
 enum SpectralCatalog {
-    // 全部 25 款胶片（17 款彩负 + 4 款反转片 + 4 款黑白负片）
+    // 全部 25 款胶片（12 款静态彩负 + 5 款电影彩负 + 4 款彩色反转片 + 4 款黑白负片）
     static let films: [FilmStockItem] = [
-        // 柯达与富士民用/专业彩负
+        // 静态彩色负片（use = still）
         FilmStockItem(id: "kodak_portra_160", shortName: "Portra 160", category: .colorNegative, iso: 160, defaultPaperId: "kodak_portra_endura"),
         FilmStockItem(id: "kodak_portra_400", shortName: "Portra 400", category: .colorNegative, iso: 400, defaultPaperId: "kodak_portra_endura"),
         FilmStockItem(id: "kodak_portra_800", shortName: "Portra 800", category: .colorNegative, iso: 800, defaultPaperId: "kodak_portra_endura"),
@@ -35,16 +52,16 @@ enum SpectralCatalog {
         FilmStockItem(id: "kodak_gold_200", shortName: "Gold 200", category: .colorNegative, iso: 200, defaultPaperId: "fujifilm_crystal_archive_typeii"),
         FilmStockItem(id: "kodak_ultramax_400", shortName: "Ultramax 400", category: .colorNegative, iso: 400, defaultPaperId: "fujifilm_crystal_archive_typeii"),
         FilmStockItem(id: "kodak_ektar_100", shortName: "Ektar 100", category: .colorNegative, iso: 100, defaultPaperId: "kodak_endura_premier"),
-        FilmStockItem(id: "kodak_verita_200d", shortName: "Verita 200D", category: .colorNegative, iso: 200, defaultPaperId: "kodak_portra_endura"),
         FilmStockItem(id: "fujifilm_pro_400h", shortName: "Pro 400H", category: .colorNegative, iso: 400, defaultPaperId: "fujifilm_crystal_archive_typeii"),
         FilmStockItem(id: "fujifilm_c200", shortName: "Fuji C200", category: .colorNegative, iso: 200, defaultPaperId: "fujifilm_crystal_archive_typeii"),
         FilmStockItem(id: "fujifilm_xtra_400", shortName: "X-Tra 400", category: .colorNegative, iso: 400, defaultPaperId: "fujifilm_crystal_archive_typeii"),
-        // 电影彩负与除碳胶片
         FilmStockItem(id: "cinestill_800t", shortName: "CineStill 800T", category: .colorNegative, iso: 800, defaultPaperId: "kodak_2383"),
-        FilmStockItem(id: "kodak_vision3_500t", shortName: "Vision3 500T", category: .colorNegative, iso: 500, defaultPaperId: "kodak_2383"),
-        FilmStockItem(id: "kodak_vision3_250d", shortName: "Vision3 250D", category: .colorNegative, iso: 250, defaultPaperId: "kodak_2383"),
-        FilmStockItem(id: "kodak_vision3_200t", shortName: "Vision3 200T", category: .colorNegative, iso: 200, defaultPaperId: "kodak_2383"),
-        FilmStockItem(id: "kodak_vision3_50d", shortName: "Vision3 50D", category: .colorNegative, iso: 50, defaultPaperId: "kodak_2383"),
+        // 电影彩色负片（use = cine）
+        FilmStockItem(id: "kodak_vision3_500t", shortName: "Vision3 500T", category: .cinemaNegative, iso: 500, defaultPaperId: "kodak_2383"),
+        FilmStockItem(id: "kodak_vision3_250d", shortName: "Vision3 250D", category: .cinemaNegative, iso: 250, defaultPaperId: "kodak_2383"),
+        FilmStockItem(id: "kodak_vision3_200t", shortName: "Vision3 200T", category: .cinemaNegative, iso: 200, defaultPaperId: "kodak_2383"),
+        FilmStockItem(id: "kodak_vision3_50d", shortName: "Vision3 50D", category: .cinemaNegative, iso: 50, defaultPaperId: "kodak_2383"),
+        FilmStockItem(id: "kodak_verita_200d", shortName: "Verita 200D", category: .cinemaNegative, iso: 200, defaultPaperId: "kodak_2383"),
         // 彩色反转片（正片直扫）
         FilmStockItem(id: "fujifilm_velvia_100", shortName: "Velvia 100", category: .slidePositive, iso: 100, defaultPaperId: "kodak_portra_endura"),
         FilmStockItem(id: "fujifilm_provia_100f", shortName: "Provia 100F", category: .slidePositive, iso: 100, defaultPaperId: "kodak_portra_endura"),
@@ -71,6 +88,34 @@ enum SpectralCatalog {
     ]
 
     static let bwGrades: [String] = ["00", "0", "1", "2", "3", "4", "5"]
+
+    static var colorStillPapers: [(index: Int, item: PrintMediumItem)] {
+        papers.enumerated().compactMap { idx, paper in
+            (!paper.isMonochrome && !paper.isCine) ? (idx, paper) : nil
+        }
+    }
+
+    static var colorCinePapers: [(index: Int, item: PrintMediumItem)] {
+        papers.enumerated().compactMap { idx, paper in
+            (!paper.isMonochrome && paper.isCine) ? (idx, paper) : nil
+        }
+    }
+
+    static func filmIndex(for id: String) -> Int? {
+        films.firstIndex(where: { $0.id == id })
+    }
+
+    static func paperIndex(for id: String) -> Int? {
+        papers.firstIndex(where: { $0.id == id })
+    }
+
+    static func film(for id: String) -> FilmStockItem? {
+        films.first(where: { $0.id == id })
+    }
+
+    static func paper(for id: String) -> PrintMediumItem? {
+        papers.first(where: { $0.id == id })
+    }
 }
 
 extension FilmStockItem {

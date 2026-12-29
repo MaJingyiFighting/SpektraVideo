@@ -115,6 +115,7 @@
 "Shutter Speed" = "Verschlusszeit";
 "Standard" = "Standard";
 "Stop recording before switching cameras." = "Aufnahme vor Kamerawechsel stoppen.";
+"Stop recording before using manual ISO or shutter." = "Aufnahme vor manueller Belichtung stoppen.";
 "Switched to %@ export settings" = "Export-Preset „%@“ aktiviert";
 "This camera does not support photo capture." = "Dieses Objektiv unterstützt keine Fotos.";
 "This camera does not support this RAW format." = "Dieses Objektiv unterstützt dieses RAW-Format nicht.";
@@ -165,3 +166,25 @@
 "135 Sprocket & 120 Film Borders" = "135-Perforation & 120-Filmrahmen";
 "Live viewfinder framing, photo capture, and imported RAW prints." = "Live-Sucher, Fotoaufnahme und RAW-Import-Abzüge.";
 "All paid feature source code is free on %@. On a tight budget, build from source — or purchase directly to support the open-source developer." = "Der Quellcode aller Pro-Funktionen ist kostenlos auf %@ verfügbar. Bei knappem Budget selbst kompilieren – oder direkt kaufen und den Open-Source-Entwickler unterstützen.";
+"Previous Crash Detected" = "Vorheriger Absturz erkannt";
+"Share Report" = "Bericht teilen";
+"Not Now" = "Später";
+"Share an anonymous diagnostic report to help fix this issue. It includes device model, camera settings, and crash log only—no photos or personal data." = "Teile einen anonymen Diagnosebericht zur Fehlerbehebung. Er enthält nur Gerätemodell, Kameraeinstellungen und Absturzprotokoll – keine Fotos oder persönlichen Daten.";
+
+"Cinema Negative" = "Kinofilm";
+"Presets" = "Presets";
+"Save Look Preset" = "Look-Preset sichern";
+"Preset Name" = "Preset-Name";
+"Save" = "Sichern";
+"Cancel" = "Abbrechen";
+"Saves the current film, paper, diffusion, grain, and tone settings." = "Speichert Film, Papier, Diffusion, Korn und Tonwerte.";
+"Rename Preset" = "Preset umbenennen";
+"No Saved Presets" = "Keine Presets gespeichert";
+"Save your current film, paper, and adjustments for quick switching." = "Speichere Film, Papier und Einstellungen zum schnellen Wechseln.";
+"Save Preset" = "Sichern";
+"Update with Current Look" = "Mit aktuellem Look aktualisieren";
+"Rename" = "Umbenennen";
+"Delete" = "Löschen";
+"Saved preset \"%@\"" = "Preset „%@“ gesichert";
+"Updated preset \"%@\"" = "Preset „%@“ aktualisiert";
+"Deleted preset \"%@\"" = "Preset „%@“ gelöscht";
